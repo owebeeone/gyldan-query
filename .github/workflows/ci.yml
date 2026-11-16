@@ -1,0 +1,122 @@
+# The workspace C++ CI baseline (dev-docs/CPP_ENVIRONMENTS_AND_REPO_LAYOUT_STANDARD.md).
+#
+# gyldan-query builds against gyldan-base and gyldan-key-encoding as sibling
+# directories, so every job checks the three repositories out side by side
+# and works in gyldan-query. The siblings are taken at their default branch.
+
+name: CI
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: ${{ matrix.name }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: Linux x86-64 GCC 14, CMake 3.25
+            os: ubuntu-24.04
+            cxx: g++-14
+            packages: g++-14
+            cmake: "3.25.2"
+          - name: Linux x86-64 Clang 18
+            os: ubuntu-24.04
+            cxx: clang++-18
+            packages: clang-18
+          - name: Linux arm64 GCC 14
+            os: ubuntu-24.04-arm
+            cxx: g++-14
+            packages: g++-14
+          - name: macOS arm64 Apple Clang
+            os: macos-15
+          - name: Windows x86-64 MSVC
+            os: windows-2025
+    env:
+      CXX: ${{ matrix.cxx }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: gyldan-query
+      - uses: actions/checkout@v4
+        with:
+          repository: owebeeone/gyldan-base
+          path: gyldan-base
+      - uses: actions/checkout@v4
+        with:
+          repository: owebeeone/gyldan-key-encoding
+          path: gyldan-key-encoding
+
+      - name: Install compiler
+        if: matrix.packages
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends ${{ matrix.packages }}
+
+      - name: Install uv
+        if: matrix.cmake
+        uses: astral-sh/setup-uv@v6
+
+      - name: Install CMake ${{ matrix.cmake }}
+        if: matrix.cmake
+        run: |
+          uv venv "$RUNNER_TEMP/cmake"
+          uv pip install --python "$RUNNER_TEMP/cmake" "cmake==${{ matrix.cmake }}"
+          echo "$RUNNER_TEMP/cmake/bin" >> "$GITHUB_PATH"
+
+      - name: Record tool versions
+        run: |
+          uname -srm || true
+          cmake --version | head -n 1
+          if [ -n "${CXX:-}" ]; then "$CXX" --version | head -n 1; fi
+          if command -v xcodebuild > /dev/null; then xcodebuild -version | tr '\n' ' '; echo; fi
+
+      - name: Debug
+        working-directory: gyldan-query
+        run: cmake --workflow --preset debug
+
+      - name: Release
+        working-directory: gyldan-query
+        run: cmake --workflow --preset release
+
+  sanitize:
+    name: Linux x86-64 Clang 18, ASan + UBSan
+    runs-on: ubuntu-24.04
+    env:
+      CXX: clang++-18
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: gyldan-query
+      - uses: actions/checkout@v4
+        with:
+          repository: owebeeone/gyldan-base
+          path: gyldan-base
+      - uses: actions/checkout@v4
+        with:
+          repository: owebeeone/gyldan-key-encoding
+          path: gyldan-key-encoding
+
+      - name: Install compiler
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends clang-18 libclang-rt-18-dev
+
+      - name: Record tool versions
+        run: |
+          cmake --version | head -n 1
+          "$CXX" --version | head -n 1
+
+      - name: Debug with sanitizers
+        working-directory: gyldan-query
+        run: cmake --workflow --preset sanitize

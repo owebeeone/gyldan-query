@@ -1,0 +1,9 @@
+@PACKAGE_INIT@
+
+include(CMakeFindDependencyMacro)
+find_dependency(gyldan-base 0.1 CONFIG)
+find_dependency(gyldan-key-encoding 0.1 CONFIG)
+
+include("${CMAKE_CURRENT_LIST_DIR}/gyldan-query-targets.cmake")
+
+check_required_components(gyldan-query)
