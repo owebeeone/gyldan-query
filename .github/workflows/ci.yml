@@ -1,7 +1,8 @@
 # The workspace C++ CI baseline (dev-docs/CPP_ENVIRONMENTS_AND_REPO_LAYOUT_STANDARD.md).
 #
 # gyldan-query builds against gyldan-base and gyldan-key-encoding as sibling
-# directories, so every job checks the three repositories out side by side
+# directories; BigInt is checked out only for the custom binding tests.
+# Every job checks these repositories out side by side
 # and works in gyldan-query. The siblings are taken at their default branch.
 
 name: CI
@@ -56,6 +57,10 @@ jobs:
         with:
           repository: owebeeone/gyldan-key-encoding
           path: gyldan-key-encoding
+      - uses: actions/checkout@v4
+        with:
+          repository: owebeeone/gyldan-bigint
+          path: gyldan-bigint
 
       - name: Install compiler
         if: matrix.packages
@@ -106,6 +111,10 @@ jobs:
         with:
           repository: owebeeone/gyldan-key-encoding
           path: gyldan-key-encoding
+      - uses: actions/checkout@v4
+        with:
+          repository: owebeeone/gyldan-bigint
+          path: gyldan-bigint
 
       - name: Install compiler
         run: |

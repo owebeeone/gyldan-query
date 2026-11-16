@@ -17,6 +17,22 @@ else()
 endif()
 include(GoogleTest)
 
+# BigInt is a consumer fixture only, never a Query runtime dependency.
+if(NOT TARGET gyldan::bigint)
+    find_package(gyldan-bigint CONFIG QUIET)
+    if(NOT TARGET gyldan::bigint)
+        set(GYLDAN_BIGINT_BUILD_TESTS OFF CACHE BOOL "" FORCE)
+        set(GYLDAN_BIGINT_INSTALL OFF CACHE BOOL "" FORCE)
+        if(EXISTS "${GYLDAN_DEPENDENCY_ROOT}/gyldan-bigint/CMakeLists.txt")
+            add_subdirectory(${GYLDAN_DEPENDENCY_ROOT}/gyldan-bigint ${PROJECT_BINARY_DIR}/test-bigint)
+        elseif(EXISTS "${PROJECT_SOURCE_DIR}/../gyldan-bigint/CMakeLists.txt")
+            add_subdirectory(${PROJECT_SOURCE_DIR}/../gyldan-bigint ${PROJECT_BINARY_DIR}/test-bigint)
+        else()
+            message(FATAL_ERROR "Query binding tests require the test-only gyldan-bigint fixture")
+        endif()
+    endif()
+endif()
+
 # Every header compiles on its own.
 file(GLOB_RECURSE public_headers CONFIGURE_DEPENDS
     RELATIVE ${PROJECT_SOURCE_DIR}/include
@@ -31,13 +47,14 @@ endforeach()
 
 add_executable(gyldan_query_tests
     condition_test.cpp
+    binding_test.cpp
     key_space_test.cpp
     planner_test.cpp
     random_test.cpp
     traversal_test.cpp
     ${header_check_sources})
 target_include_directories(gyldan_query_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
-target_link_libraries(gyldan_query_tests PRIVATE gyldan::query GTest::gtest_main)
+target_link_libraries(gyldan_query_tests PRIVATE gyldan::query gyldan::bigint GTest::gtest_main)
 set_target_properties(gyldan_query_tests PROPERTIES CXX_EXTENSIONS OFF)
 if(MSVC)
     target_compile_options(gyldan_query_tests PRIVATE /W4 /WX /permissive- /utf-8 /Zc:__cplusplus /bigobj)

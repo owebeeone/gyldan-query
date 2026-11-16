@@ -1,6 +1,6 @@
 # gyldan-query design
 
-Status: 16 November 2026. The design of the first build, implemented as the
+Status: 17 November 2026. The design of the first build, implemented as the
 probe this repository began as, for [REQUIREMENTS.md](REQUIREMENTS.md).
 Section "Not yet done" lists the requirements the first build does not meet.
 
@@ -9,9 +9,26 @@ Section "Not yet done" lists the requirements the first build does not meet.
 This repository owns what a condition means (QRY-10 to QRY-15) and the search
 of an index for it (QRY-20 to QRY-26). It owns no store, view, schema or
 index maintenance: gyldan-engine supplies the instances' values and an index,
-keeps the index up to date as records are applied (ENG-62, ENG-63), and turns
-core's condition into this repository's (QRY-2). Its production dependencies
+keeps the index up to date as records are applied (ENG-62, ENG-63), and uses
+the same Query-owned condition that Core exposes (QRY-2), without translating
+an AST. Its production dependencies
 are gyldan-key-encoding and gyldan-base. Tests use GoogleTest.
+
+## Direct Core consumption
+
+Core -> Query is the dependency direction. `BasicCondition<Binding>` and its
+Look/Test/Bound companions are the single shared AST; standalone aliases use
+`StandardValueTraits`. The evaluator reads directly from a supplied slot reader.
+Full model values and keys come through that binding without Core headers or a
+concrete bigint production dependency. See the [implemented API](CORE_INTEGRATION_API.md).
+
+Generic planning consumes this same AST. Unsupported physical values/looks use
+an explicitly labelled full-index superset plus exact owner-level evaluation.
+Sparse universes require a complete candidate scan and cannot execute as index
+plans. No null-reference key format is invented. Direct indexed narrowing for
+specific full-value bindings is a separate interval-policy capability, not an
+implicit exactness claim. Core retains stored-value bit identity; Query numeric
+predicates and stored-NaN exclusion are independent of write identity.
 
 ## Modules
 
@@ -126,17 +143,16 @@ membership, then range, then existence and negated tests (QRY-26).
 | QRY-25, QRY-26 | Choosing and proposing indexes | Planner and suggestion tests |
 | QRY-30 | `condition.h` | Each refusal by its reason |
 
-## Not yet done
+## Implemented integration and remaining work
 
-- **QRY-14:** a leaf looks at the single value only. Tests on entries need
-  one index entry per keyed entry and a search that yields an instance once
-  (open decision 6).
-- **Values:** integers of any size, null and references are not in the first
-  build's values (KEY-27 is deferred).
-- **Allocation:** each step of the search reads the extent of each leading
-  part with `KeyReader::next()`, which decodes, and so allocates for text and
-  long integers. key-encoding has no public non-decoding part scan;
-  `compare_parts` already walks parts without decoding (KEY-19), and
-  exposing that walk would make each step allocation-free.
-- **Concept inheritance** (CORE-40) in index keys, and statistics for
-  choosing an index, are not modelled.
+The shared configurable AST, direct readers, full-domain consumer fixture,
+keyed looks, NaN guards and explicit sparse/unsupported fallbacks are implemented.
+Exact Core/Engine production bindings and provider-owned view/schema validation
+remain with those owners. The default standalone aliases still expose the original
+five-kind Value; additional kinds are supplied through a consumer binding.
+
+Keyed/full-value predicates are currently exact after residual evaluation or an
+explicit scan; default interval narrowing remains limited to the original
+single-value domain. Additional exact physical interval policies, statistics,
+non-decoding part scans and planning-resource budgets remain optimization work.
+No new KEY-27 encoding or production dependency is introduced.

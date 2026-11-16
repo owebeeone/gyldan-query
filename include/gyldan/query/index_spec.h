@@ -3,7 +3,7 @@
 // An index key is a tuple: one part per field, then a part naming the owner
 // (KEY-30), here the instance's UUID. A property with no value is held as
 // key-encoding's `none` part, so every instance has an entry and a negation
-// can be answered from the index (CORE-44).
+// can be answered from the index (QRY-11).
 #pragma once
 
 #include <algorithm>
@@ -27,12 +27,18 @@ struct IndexField {
     friend bool operator==(const IndexField&, const IndexField&) = default;
 };
 
+// Complete means every candidate owner is represented, including owners with
+// absent/unsupported values or no keyed entries. This is a caller guarantee.
+enum class IndexCoverage { complete, sparse };
+
 class IndexSpec {
 public:
     IndexSpec() = default;
-    explicit IndexSpec(std::vector<IndexField> fields) : fields_(std::move(fields)) {}
+    explicit IndexSpec(std::vector<IndexField> fields, IndexCoverage coverage = IndexCoverage::complete)
+        : fields_(std::move(fields)), coverage_(coverage) {}
 
     const std::vector<IndexField>& fields() const noexcept { return fields_; }
+    IndexCoverage coverage() const noexcept { return coverage_; }
 
     // The index key of one instance.
     Bytes key_for(const Record& record, const base::Uuid& owner) const {
@@ -52,6 +58,7 @@ public:
 
 private:
     std::vector<IndexField> fields_;
+    IndexCoverage coverage_ = IndexCoverage::complete;
 };
 
 namespace detail {
@@ -83,7 +90,8 @@ inline LeafUse use_of(TestKind test, bool negated) noexcept {
     return LeafUse::negated;
 }
 
-inline void collect_uses(const Condition& condition, bool negated, std::vector<PropertyUse>& uses) {
+template<class Binding>
+void collect_uses(const BasicCondition<Binding>& condition, bool negated, std::vector<PropertyUse>& uses) {
     switch (condition.kind()) {
     case ConditionKind::leaf: {
         const LeafUse use = use_of(condition.test().kind(), negated);
@@ -98,7 +106,7 @@ inline void collect_uses(const Condition& condition, bool negated, std::vector<P
     }
     case ConditionKind::all_of:
     case ConditionKind::any_of: {
-        for (const Condition& part : condition.parts()) {
+        for (const auto& part : condition.parts()) {
             collect_uses(part, negated, uses);
         }
         return;
@@ -116,7 +124,8 @@ inline void collect_uses(const Condition& condition, bool negated, std::vector<P
 // first, then ranges, then existence and negated tests, each group in the
 // order the properties first appear. Every field ascends. A traversal of it
 // narrows on every leading point field before the first range.
-inline IndexSpec suggest_index(const Condition& condition) {
+template<class Binding>
+IndexSpec suggest_index(const BasicCondition<Binding>& condition) {
     std::vector<detail::PropertyUse> uses;
     detail::collect_uses(condition, false, uses);
     std::stable_sort(uses.begin(), uses.end(),

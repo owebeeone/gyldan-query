@@ -49,11 +49,11 @@ TEST(Traversal, SkipsTheKeysThatCannotMatch) {
     EXPECT_EQ(found.size(), 9U);
     // For each of the three a values: the key it lands on at b = 0, which
     // seeks to b = 10; three matches; the key at b = 13, which seeks to the
-    // float interval [10.0, 13.0) of b (CORE-43: an instance could hold
+    // float interval [10.0, 13.0) of b (QRY-10: an instance could hold
     // 10.5); the key that seek lands on, at the next a, which seeks to the
     // next a value. 18 keys and 10 seeks, against the 10,000 a scan reads.
-    // Knowing b holds only integers would save the float seek (README,
-    // finding 4).
+    // Knowing b holds only integers would save the float seek (open
+    // decision 4 of dev-docs/REQUIREMENTS.md).
     EXPECT_EQ(count(stats.matches), 9U);
     EXPECT_EQ(count(stats.examined), 18U);
     EXPECT_EQ(count(stats.seeks), 10U);
@@ -141,11 +141,11 @@ TEST(Traversal, AbsentValuesAndNegation) {
     const IndexSpec spec({{"a", Direction::ascending}, {"b", Direction::ascending}});
     const auto index = build_index(spec, instances);
     const std::vector<Condition> conditions{
-        Condition::negation(equals("a", integer(1))),               // includes no value (CORE-44)
+        Condition::negation(equals("a", integer(1))),               // includes no value (QRY-11)
         Condition::leaf("a", Leaf::exists()),
         Condition::negation(Condition::leaf("b", Leaf::exists())),
-        equals("a", integer(1)),                                    // both 1 and 1.0 (CORE-43)
-        Condition::all_of({}),                                      // every instance (CORE-45)
+        equals("a", integer(1)),                                    // both 1 and 1.0 (QRY-10)
+        Condition::all_of({}),                                      // every instance (QRY-12)
         Condition::any_of({}),                                      // none
         Condition::negation(Condition::any_of({equals("a", integer(2)), equals("b", integer(2))})),
     };

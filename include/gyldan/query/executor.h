@@ -7,11 +7,16 @@
 #pragma once
 
 #include <cstdint>
+#include <functional>
+#include <iterator>
+#include <set>
+#include <type_traits>
 #include <utility>
 
 #include "gyldan/base/number.h"
 #include "gyldan/key_encoding/compare.h"
 #include "gyldan/query/index.h"
+#include "gyldan/query/evaluate.h"
 #include "gyldan/query/plan.h"
 #include "gyldan/query/traversal.h"
 
@@ -57,6 +62,9 @@ struct ExecutionOptions {
 // check against the condition.
 template<OrderedIndex Index, class Visit>
 TraversalStats execute(const Plan& plan, const Index& index, Visit&& visit, ExecutionOptions options = {}) {
+    if (plan.source == CandidateSource::scan) {
+        throw QueryError(QueryFault::scan_required);
+    }
     using Traits = IndexTraits<Index>;
     TraversalStats stats;
     const Traversal traversal(plan);
@@ -98,6 +106,38 @@ TraversalStats execute(const Plan& plan, const Index& index, Visit&& visit, Exec
         }
     }
     return stats;
+}
+
+// Execute candidates from a complete index, evaluate the original shared AST
+// through a reader for its captured owner view, and emit each owner once.
+// owner_of(held) returns a stable ordered identity; reader_for(owner) returns
+// a reader whose selected values live through evaluation. No decoded tree copy.
+template<class Binding, OrderedIndex Index, class OwnerOf, class ReaderFor, class Visit>
+TraversalStats execute_filtered(const BasicCondition<Binding>& condition, const Plan& candidate_plan,
+                                const Index& index, OwnerOf&& owner_of, ReaderFor&& reader_for, Visit&& visit,
+                                ExecutionOptions options = {}) {
+    using Held = decltype(IndexTraits<Index>::value(std::declval<typename IndexTraits<Index>::cursor>()));
+    using Owner = std::remove_cvref_t<std::invoke_result_t<OwnerOf, Held>>;
+    std::set<Owner> seen;
+    return execute(candidate_plan, index, [&](KeyView, const auto& held) {
+        const Owner owner = std::invoke(owner_of, held);
+        if (seen.insert(owner).second && evaluate(condition, std::invoke(reader_for, owner))) {
+            std::invoke(visit, owner);
+        }
+    }, options);
+}
+
+// Explicit fallback for sparse/unrepresentable index universes. The caller
+// supplies every candidate identity in the captured view, never a sparse index.
+template<class Binding, class Owners, class ReaderFor, class Visit>
+void scan(const BasicCondition<Binding>& condition, const Owners& owners, ReaderFor&& reader_for, Visit&& visit) {
+    using Owner = std::remove_cvref_t<decltype(*std::begin(owners))>;
+    std::set<Owner> seen;
+    for (const auto& owner : owners) {
+        if (seen.insert(owner).second && evaluate(condition, std::invoke(reader_for, owner))) {
+            std::invoke(visit, owner);
+        }
+    }
 }
 
 }  // namespace gyldan::query

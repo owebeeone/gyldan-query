@@ -54,7 +54,11 @@ private:
 
 class Traversal {
 public:
-    explicit Traversal(const Plan& plan) : plan_(plan) {}
+    explicit Traversal(const Plan& plan) : plan_(plan) {
+        if (plan.source == CandidateSource::scan) {
+            throw QueryError(QueryFault::scan_required);
+        }
+    }
 
     // The first key to seek to; none when no key can match.
     std::optional<Bytes> start() const {
@@ -100,7 +104,7 @@ private:
         key_encoding::KeyReader reader(key);
         std::size_t start = 0;
         for (std::size_t field = 0; field < field_count(); ++field) {
-            (void)reader.next();  // decodes the part; finding 2 in README
+            (void)reader.next();  // decodes the part: dev-docs/DESIGN.md, "Not yet done"
             const std::size_t end = reader.position().native();
             parts.push_back(key.subspan(start, end - start));
             start = end;

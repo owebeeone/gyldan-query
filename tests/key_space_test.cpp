@@ -36,7 +36,7 @@ TEST(IntervalSet, UniteIntersectComplement) {
     EXPECT_TRUE(complement(IntervalSet::universe()).is_empty());
     EXPECT_TRUE(complement(IntervalSet::empty()).is_universe());
     EXPECT_EQ(unite(both, both), both);
-    // The complement holds an absent value (CORE-44).
+    // The complement holds an absent value (QRY-11).
     EXPECT_EQ(complement(both).locate(absent_part(up)).placement, Placement::inside);
 }
 
@@ -50,7 +50,7 @@ TEST(IntervalSet, Locate) {
 }
 
 TEST(KeySpace, NumbersEqualAcrossKinds) {
-    // CORE-43: 5 equals 5.0, so equality is two parts.
+    // QRY-10: 5 equals 5.0, so equality is two parts.
     for (const Direction direction : {up, down}) {
         const IntervalSet five = points(integer(5), direction);
         EXPECT_TRUE(holds(five, integer(5), direction));

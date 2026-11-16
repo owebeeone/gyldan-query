@@ -1,5 +1,5 @@
 // Random conditions over random instances: an index search gives exactly the
-// instances the condition holds for (ENG-61), over std::map and the
+// instances the condition holds for (QRY-15), over std::map and the
 // tree-shaped index, for several index specs and directions.
 #include <cstdint>
 #include <optional>

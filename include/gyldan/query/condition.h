@@ -1,17 +1,9 @@
-// The query condition tree (CORE-41, CORE-120): all-of, any-of and negation
-// over leaves. A leaf names a property and applies one test: equals, one of
-// several, in a range, or exists. Every refusal of CORE-47 that the probe can
-// see without a schema happens when a condition is made.
-//
-// Probe limits: a leaf looks at the single value only. Looks at any entry or
-// one entry (CORE-41) need multi-valued index entries; see README.
+// One owning condition implementation; bindings supply logical values and keys.
 #pragma once
 
-#include <cmath>
 #include <optional>
 #include <string>
 #include <utility>
-#include <variant>
 #include <vector>
 
 #include "gyldan/key_encoding/types.h"
@@ -21,132 +13,160 @@
 namespace gyldan::query {
 
 using key_encoding::Inclusion;
-
 enum class TestKind { equals, one_of, in_range, exists };
 enum class ConditionKind { leaf, all_of, any_of, negation };
+enum class LookKind { single_value, any_entry, entry };
 
-namespace detail {
-
-inline void require_order(const Value& value) {
-    if (const double* real = std::get_if<double>(&value); real != nullptr && std::isnan(*real)) {
-        throw QueryError(QueryFault::no_order);
-    }
-}
-
-}  // namespace detail
-
-struct Bound {
-    Value value;
+template<class Binding>
+struct BasicBound {
+    using value_type = typename Binding::value_type;
+    value_type value;
     Inclusion inclusion = Inclusion::inclusive;
-
-    static Bound inclusive(Value value) { return Bound{std::move(value), Inclusion::inclusive}; }
-    static Bound exclusive(Value value) { return Bound{std::move(value), Inclusion::exclusive}; }
+    static BasicBound inclusive(value_type value) { return {std::move(value), Inclusion::inclusive}; }
+    static BasicBound exclusive(value_type value) { return {std::move(value), Inclusion::exclusive}; }
 };
 
-class Test {
+template<class Binding>
+class BasicLook {
 public:
-    static Test equals(Value value) {
-        detail::require_order(value);
-        Test test(TestKind::equals);
+    using key_type = typename Binding::key_type;
+    static BasicLook single_value() { return BasicLook(LookKind::single_value); }
+    static BasicLook any_entry() { return BasicLook(LookKind::any_entry); }
+    static BasicLook entry(key_type key) {
+        if (Binding::is_no_key(key)) {
+            throw QueryError(QueryFault::no_entry_key);
+        }
+        if constexpr (requires { Binding::validate_key(key); }) {
+            Binding::validate_key(key);
+        }
+        BasicLook look(LookKind::entry);
+        look.key_ = std::move(key);
+        return look;
+    }
+    LookKind kind() const noexcept { return kind_; }
+    const key_type& key() const {
+        if (!key_.has_value()) {
+            throw QueryError(QueryFault::not_entry_look);
+        }
+        return *key_;
+    }
+private:
+    explicit BasicLook(LookKind kind) : kind_(kind) {}
+    LookKind kind_;
+    std::optional<key_type> key_;
+};
+
+template<class Binding>
+class BasicTest {
+public:
+    using value_type = typename Binding::value_type;
+    using bound_type = BasicBound<Binding>;
+    static BasicTest equals(value_type value) {
+        require_value(value);
+        BasicTest test(TestKind::equals);
         test.values_.push_back(std::move(value));
         return test;
     }
-
-    static Test one_of(std::vector<Value> values) {
-        for (const Value& value : values) {
-            detail::require_order(value);
+    static BasicTest one_of(std::vector<value_type> values) {
+        for (const value_type& value : values) {
+            require_value(value);
         }
-        Test test(TestKind::one_of);
+        BasicTest test(TestKind::one_of);
         test.values_ = std::move(values);
         return test;
     }
-
-    // Throws QueryError for a NaN bound, a UUID bound, or bounds of two kinds
-    // that do not compare (a number with a number is one kind).
-    static Test in_range(std::optional<Bound> lower, std::optional<Bound> upper) {
-        for (const std::optional<Bound>* bound : {&lower, &upper}) {
+    static BasicTest in_range(std::optional<bound_type> lower, std::optional<bound_type> upper) {
+        for (const std::optional<bound_type>* bound : {&lower, &upper}) {
             if (bound->has_value()) {
-                detail::require_order((*bound)->value);
-                if (kind_of((*bound)->value) == ValueKind::uuid) {
+                require_value((*bound)->value);
+                if (!Binding::ordered((*bound)->value)) {
                     throw QueryError(QueryFault::unordered_range);
                 }
             }
         }
-        if (lower.has_value() && upper.has_value()) {
-            const ValueKind low = kind_of(lower->value);
-            const ValueKind high = kind_of(upper->value);
-            if (low != high && !(is_number(low) && is_number(high))) {
-                throw QueryError(QueryFault::mixed_bounds);
-            }
+        if (lower.has_value() && upper.has_value() && !Binding::same_order_class(lower->value, upper->value)) {
+            throw QueryError(QueryFault::mixed_bounds);
         }
-        Test test(TestKind::in_range);
+        BasicTest test(TestKind::in_range);
         test.lower_ = std::move(lower);
         test.upper_ = std::move(upper);
         return test;
     }
-
-    static Test exists() { return Test(TestKind::exists); }
-
+    static BasicTest exists() { return BasicTest(TestKind::exists); }
     TestKind kind() const noexcept { return kind_; }
-
-    // The one value of equals, or the values of one_of.
-    const std::vector<Value>& values() const noexcept { return values_; }
-    const std::optional<Bound>& lower() const noexcept { return lower_; }
-    const std::optional<Bound>& upper() const noexcept { return upper_; }
-
+    const std::vector<value_type>& values() const noexcept { return values_; }
+    const std::optional<bound_type>& lower() const noexcept { return lower_; }
+    const std::optional<bound_type>& upper() const noexcept { return upper_; }
 private:
-    explicit Test(TestKind kind) noexcept : kind_(kind) {}
-
+    static void require_value(const value_type& value) {
+        if (Binding::is_nan(value)) {
+            throw QueryError(QueryFault::no_order);
+        }
+    }
+    explicit BasicTest(TestKind kind) : kind_(kind) {}
     TestKind kind_;
-    std::vector<Value> values_;
-    std::optional<Bound> lower_;
-    std::optional<Bound> upper_;
+    std::vector<value_type> values_;
+    std::optional<bound_type> lower_;
+    std::optional<bound_type> upper_;
 };
 
-class Condition {
+template<class Binding>
+class BasicCondition {
 public:
-    static Condition leaf(std::string property, Test test) {
+    using binding_type = Binding;
+    using look_type = BasicLook<Binding>;
+    using test_type = BasicTest<Binding>;
+    static BasicCondition leaf(std::string property, test_type test) {
+        return leaf(std::move(property), look_type::single_value(), std::move(test));
+    }
+    static BasicCondition leaf(std::string property, look_type look, test_type test) {
         if (property.empty()) {
             throw QueryError(QueryFault::empty_property);
         }
-        Condition condition(ConditionKind::leaf);
+        BasicCondition condition(ConditionKind::leaf);
         condition.property_ = std::move(property);
+        condition.look_ = std::move(look);
         condition.test_ = std::move(test);
         return condition;
     }
-
-    // With no parts: holds for every instance (CORE-45).
-    static Condition all_of(std::vector<Condition> parts) {
-        Condition condition(ConditionKind::all_of);
-        condition.parts_ = std::move(parts);
-        return condition;
+    static BasicCondition all_of(std::vector<BasicCondition> parts) {
+        return inner(ConditionKind::all_of, std::move(parts));
     }
-
-    // With no parts: holds for none (CORE-45).
-    static Condition any_of(std::vector<Condition> parts) {
-        Condition condition(ConditionKind::any_of);
-        condition.parts_ = std::move(parts);
-        return condition;
+    static BasicCondition any_of(std::vector<BasicCondition> parts) {
+        return inner(ConditionKind::any_of, std::move(parts));
     }
-
-    static Condition negation(Condition part) {
-        Condition condition(ConditionKind::negation);
-        condition.parts_.push_back(std::move(part));
-        return condition;
+    static BasicCondition negation(BasicCondition part) {
+        std::vector<BasicCondition> parts;
+        parts.push_back(std::move(part));
+        return inner(ConditionKind::negation, std::move(parts));
     }
-
     ConditionKind kind() const noexcept { return kind_; }
     const std::string& property() const noexcept { return property_; }
-    const Test& test() const { return test_.value(); }
-    const std::vector<Condition>& parts() const noexcept { return parts_; }
-
+    const look_type& look() const noexcept { return look_; }
+    const test_type& test() const {
+        if (!test_.has_value()) {
+            throw QueryError(QueryFault::not_leaf);
+        }
+        return *test_;
+    }
+    const std::vector<BasicCondition>& parts() const noexcept { return parts_; }
 private:
-    explicit Condition(ConditionKind kind) noexcept : kind_(kind) {}
-
+    explicit BasicCondition(ConditionKind kind) : kind_(kind) {}
+    static BasicCondition inner(ConditionKind kind, std::vector<BasicCondition> parts) {
+        BasicCondition condition(kind);
+        condition.parts_ = std::move(parts);
+        return condition;
+    }
     ConditionKind kind_;
     std::string property_;
-    std::optional<Test> test_;
-    std::vector<Condition> parts_;
+    look_type look_ = look_type::single_value();
+    std::optional<test_type> test_;
+    std::vector<BasicCondition> parts_;
 };
+
+using Bound = BasicBound<StandardValueTraits>;
+using Look = BasicLook<StandardValueTraits>;
+using Test = BasicTest<StandardValueTraits>;
+using Condition = BasicCondition<StandardValueTraits>;
 
 }  // namespace gyldan::query

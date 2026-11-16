@@ -1,6 +1,6 @@
 # gyldan-query: requirements
 
-Status: 16 November 2026. The meaning of a query's condition and the search
+Status: 17 November 2026. The meaning of a query's condition and the search
 of an index for it. QRY-10 to QRY-15 and QRY-20 moved here from gyldan-core
 and gyldan-engine, unchanged in meaning; each says where it came from, and the
 old requirement points here. QRY-21 to QRY-30 come from the probe that this
@@ -16,21 +16,22 @@ index keys an index holds, a plan for a condition in an index's key space,
 and the traversal that searches the index with that plan.
 
 It knows no store, no view and no schema. The engine gives it the values,
-the index and the views; the core defines the condition tree as an interface
-type and the value and key types.
+the index and the views. Query owns the condition tree and its operator/test/
+look/bound types; Core directly uses them in its public API. Core still owns
+model value and key identity, supplied through Query's configurable value/key
+interface rather than a reverse dependency.
 
 ## Where it sits
 
 - **Uses:** [gyldan-key-encoding](../../gyldan-key-encoding/dev-docs/REQUIREMENTS.md),
   for index keys and their bounds, and
   [gyldan-base](../../gyldan-base/dev-docs/REQUIREMENTS.md).
-- **Used by:** [gyldan-engine](../../gyldan-engine/dev-docs/REQUIREMENTS.md),
+- **Used by:** [gyldan-core](../../gyldan-core/dev-docs/REQUIREMENTS.md),
+  which directly exposes the shared condition API, and [gyldan-engine](../../gyldan-engine/dev-docs/REQUIREMENTS.md),
   which evaluates queries with it and, when it has indexes, searches them
   with it. See [the repository map](../../dev-docs/repo-map.md).
-- **Defined elsewhere:** the condition tree a caller gives, and how an
-  implementation reads it (CORE-41, CORE-120 of
-  [gyldan-core](../../gyldan-core/dev-docs/REQUIREMENTS.md)); the value and key
-  types (CORE-50 to CORE-56); a query's view and the state its cursor sees
+- **Defined elsewhere:** model value and key identity (CORE-50 to CORE-56 of
+  [gyldan-core](../../gyldan-core/dev-docs/REQUIREMENTS.md)); a query's view and the state its cursor sees
   (CORE-42, CORE-48, ENG-67); the refusals that need a concept's definitions
   (CORE-47, ENG-65); results and their metadata (CORE-122, CORE-146, ENG-69);
   keeping an index up to date and rebuilding it (ENG-62, ENG-63).
@@ -38,16 +39,29 @@ type and the value and key types.
   [C++ coding standards](../../dev-docs/CPP_CODING_STANDARDS.md) and
   [environments and repository layout](../../dev-docs/CPP_ENVIRONMENTS_AND_REPO_LAYOUT_STANDARD.md).
 
+The [Core integration implementation request](CORE_INTEGRATION_REQUEST.md)
+provides the implementation handoff and acceptance checklist for revised QRY-2.
+The [implemented binding API](CORE_INTEGRATION_API.md) documents the shared AST,
+reader, candidate-coverage contracts and current interval-narrowing limits.
+
 ## Requirements
 
 ### General
 
 - **QRY-1.** It depends on nothing but gyldan-key-encoding, gyldan-base and
   the C++ standard library, and is header-only.
-- **QRY-2.** It does not depend on gyldan-core. Its condition is a type of
-  its own with the shape of core's (CORE-41): all-of, any-of and negation over
-  leaves, a leaf naming a property, a look and one test. The engine makes one
-  from core's condition.
+- **QRY-2.** Query owns the single condition-tree implementation and its
+  operator, test, look and bound types. Core uses and may re-export them
+  directly (CORE-41, CORE-120); Engine consumes the same tree without AST
+  translation. Query does not depend on Core, Engine, schema or storage.
+  Its AST/evaluation API supports supplied value/key traits (or equivalent
+  template configuration), so Core can use its full Value/Key types without
+  Query including Core headers. Standalone Query use remains supported.
+  The shared surface includes all-of, any-of and negation over leaves, each
+  naming a property, a look and one test. Full Core integration requires
+  lossless bigint, explicit null, null and real references, all keyed looks,
+  exact numeric comparison and safe unordered/NaN behavior. Unsupported
+  values must never be narrowed or replaced with a different condition.
 - **QRY-3.** Its planner and its search are templates over the index, so the
   same code runs over gyldan-bplus-tree and over an ordered map in memory.
 
@@ -134,8 +148,51 @@ Namespace `gyldan::query`. The probe's headers are the first form of it:
 [the design](DESIGN.md).
 
 ```cpp
-class Condition;                      // QRY-2: all_of, any_of, negation, leaf(property, Test)
-class Test;                           // equals, one_of, in_range, exists
+// Query-owned required surface; Value/Key are supplied by the chosen
+// binding. Exact value/key-trait template spelling remains proposed.
+enum class LookKind  { single_value, any_entry, entry };
+enum class BoundKind { inclusive, exclusive };
+enum class TestKind  { equals, one_of, in_range, exists };
+enum class ConditionKind { leaf, all_of, any_of, negation };
+
+class Look {
+public:
+    static Look single_value();
+    static Look any_entry();
+    static Look entry(Key);             // throws ValueError for Key::none() (CORE-49)
+    LookKind kind() const noexcept;
+    const Key& key() const noexcept;    // the key of an entry; Key::none() otherwise
+};
+class Bound {
+public:
+    static Bound inclusive(Value);
+    static Bound exclusive(Value);
+    BoundKind kind() const noexcept;
+    const Value& value() const noexcept;
+};
+class Test  {
+public:
+    static Test equals(Value);
+    static Test one_of(std::vector<Value>);
+    static Test in_range(std::optional<Bound> lower, std::optional<Bound> upper);
+    static Test exists();
+    TestKind kind() const noexcept;
+    const std::vector<Value>& values() const noexcept;      // of equals and one_of
+    const std::optional<Bound>& lower() const noexcept;
+    const std::optional<Bound>& upper() const noexcept;
+};
+class Condition {
+public:
+    static Condition leaf(std::string property, Look, Test);
+    static Condition all_of(std::vector<Condition>);
+    static Condition any_of(std::vector<Condition>);
+    static Condition negation(Condition);
+    ConditionKind kind() const noexcept;
+    const std::string& property() const noexcept;           // of a leaf
+    const Look& look() const noexcept;
+    const Test& test() const noexcept;
+    const std::vector<Condition>& parts() const noexcept;   // of an inner node; one for a negation
+};
 bool evaluate(const Condition&, const Record&);           // QRY-10 to QRY-15
 
 class IndexSpec;                      // QRY-21: fields, then the owner
@@ -149,6 +206,12 @@ template<OrderedIndex Index> class QueryPlanner;           // QRY-25
 ```
 
 ## Tests required
+
+- A Core-configured Query condition is passed directly to the evaluator and
+  planner, with no second tree or enum translation. A standalone Query consumer
+  compiles without Core headers; a Core consumer reuses the shared operator
+  types. Cover the full model values and keyed looks, structural/named refusals,
+  and unchanged whole-tree validation before any candidate read.
 
 - What a condition means, against a direct evaluator: numbers of every mix
   (QRY-10), with exact edges near 2^53 and 2^63; no value, negation and the

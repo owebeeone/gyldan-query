@@ -5,7 +5,7 @@
 // value, and stepping to the next entry. That is the shape of
 // gyldan-bplus-tree's cursor (BPT-11, BPT-16): its binding holds the
 // transaction and root and forwards to BPlusTree::lower_bound and
-// Cursor::at_end, key, value and next (README, "Binding the B+ tree").
+// Cursor::at_end, key, value and next (dev-docs/DESIGN.md, "Binding an index").
 #pragma once
 
 #include <concepts>

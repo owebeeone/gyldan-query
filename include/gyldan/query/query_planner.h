@@ -34,11 +34,15 @@ public:
     void add(IndexSpec spec, const Index& index) { candidates_.push_back(Candidate{std::move(spec), &index}); }
 
     // The best index for `condition`; none when the planner has no index.
-    std::optional<Choice> choose(const Condition& condition) const {
+    template<class Binding>
+    std::optional<Choice> choose(const BasicCondition<Binding>& condition) const {
         std::optional<Choice> best;
         std::optional<Score> best_score;
         for (const Candidate& candidate : candidates_) {
             Plan candidate_plan = plan(condition, candidate.spec);
+            if (candidate_plan.source == CandidateSource::scan) {
+                continue;
+            }
             const Score score = score_of(candidate_plan, candidate.spec.fields().size());
             if (!best_score.has_value() || score.better_than(*best_score)) {
                 best_score = score;

@@ -11,6 +11,7 @@
 #include <algorithm>
 #include <cstddef>
 #include <optional>
+#include <type_traits>
 #include <utility>
 #include <vector>
 
@@ -30,23 +31,48 @@ enum class Exactness {
     superset,  // they include them; each candidate is to be checked against the condition
 };
 
+enum class CandidateSource { index, scan };
+
 struct Plan {
     std::vector<Box> boxes;  // no boxes: the condition holds for no instance
     Exactness exactness = Exactness::exact;
+    CandidateSource source = CandidateSource::index;
+};
+
+// Missing physical encoding or look support returns no intervals. The planner
+// then widens safely, never aliases null references to null or absence. A custom
+// interval policy may return an exact set for a leaf it supports, or nullopt.
+struct DefaultLeafIntervals {
+    template<class Binding>
+    std::optional<IntervalSet> operator()(const BasicCondition<Binding>& leaf, Direction direction) const {
+        if constexpr (std::is_same_v<Binding, StandardValueTraits>) {
+            if (leaf.look().kind() == LookKind::single_value) {
+                return accepted(leaf.test(), direction);
+            }
+        }
+        return std::nullopt;
+    }
 };
 
 namespace detail {
 
 // More boxes than this are merged into one covering box, and the plan
-// becomes a superset (README, open issue 5).
+// becomes a superset (open decision 5 of dev-docs/REQUIREMENTS.md).
 inline constexpr std::size_t largest_plan = 64;
 
+template<class Binding, class LeafIntervals>
 class Planner {
 public:
-    explicit Planner(const IndexSpec& spec) : spec_(spec) {}
+    explicit Planner(const IndexSpec& spec, const LeafIntervals& intervals) : spec_(spec), intervals_(intervals) {}
 
-    Plan plan(const Condition& condition) {
+    Plan plan(const BasicCondition<Binding>& condition) {
         Plan result;
+        if (spec_.coverage() == IndexCoverage::sparse) {
+            result.boxes = {everything()};
+            result.exactness = Exactness::superset;
+            result.source = CandidateSource::scan;
+            return result;
+        }
         result.boxes = boxes(condition, false);
         result.exactness = exact_ ? Exactness::exact : Exactness::superset;
         return result;
@@ -67,7 +93,7 @@ private:
         return std::nullopt;
     }
 
-    std::vector<Box> boxes(const Condition& condition, bool negated) {
+    std::vector<Box> boxes(const BasicCondition<Binding>& condition, bool negated) {
         switch (condition.kind()) {
         case ConditionKind::leaf: {
             const std::optional<std::size_t> field = field_of(condition.property());
@@ -75,7 +101,12 @@ private:
                 exact_ = false;
                 return {everything()};
             }
-            IntervalSet set = accepted(condition.test(), spec_.fields()[*field].direction);
+            const auto accepted_parts = intervals_(condition, spec_.fields()[*field].direction);
+            if (!accepted_parts.has_value()) {
+                exact_ = false;
+                return {everything()};
+            }
+            IntervalSet set = *accepted_parts;
             if (negated) {
                 set = complement(set);
             }
@@ -94,13 +125,13 @@ private:
             const bool conjunction = (condition.kind() == ConditionKind::all_of) != negated;
             if (conjunction) {
                 std::vector<Box> result{everything()};
-                for (const Condition& part : condition.parts()) {
+                for (const auto& part : condition.parts()) {
                     result = cross(result, boxes(part, negated));
                 }
                 return result;
             }
             std::vector<Box> result;
-            for (const Condition& part : condition.parts()) {
+            for (const auto& part : condition.parts()) {
                 std::vector<Box> more = boxes(part, negated);
                 result.insert(result.end(), std::make_move_iterator(more.begin()), std::make_move_iterator(more.end()));
             }
@@ -184,14 +215,16 @@ private:
     }
 
     const IndexSpec& spec_;
+    const LeafIntervals& intervals_;
     bool exact_ = true;
 };
 
 }  // namespace detail
 
 // The plan for searching an index of `spec` for `condition`.
-inline Plan plan(const Condition& condition, const IndexSpec& spec) {
-    return detail::Planner(spec).plan(condition);
+template<class Binding, class LeafIntervals = DefaultLeafIntervals>
+Plan plan(const BasicCondition<Binding>& condition, const IndexSpec& spec, const LeafIntervals& intervals = {}) {
+    return detail::Planner<Binding, LeafIntervals>(spec, intervals).plan(condition);
 }
 
 }  // namespace gyldan::query

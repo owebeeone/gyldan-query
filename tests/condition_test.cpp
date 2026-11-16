@@ -7,6 +7,7 @@
 #include <gtest/gtest.h>
 
 #include "gyldan/query/condition.h"
+#include "gyldan/query/evaluate.h"
 #include "support/fixtures.h"
 
 namespace {
@@ -55,6 +56,20 @@ TEST(Condition, ReadBackAsMade) {
     EXPECT_EQ(range.kind(), TestKind::in_range);
     EXPECT_EQ(range.lower()->inclusion, Inclusion::exclusive);
     EXPECT_EQ(std::get<double>(range.upper()->value), 2.5);
+}
+
+TEST(Condition, StoredNanIsPresentButNeverAnOrderedMatch) {
+    const Record record{{"x", real(nan)}};
+    EXPECT_TRUE(evaluate(Condition::leaf("x", Leaf::exists()), record));
+    EXPECT_FALSE(evaluate(equals("x", integer(5)), record));
+    EXPECT_FALSE(evaluate(equals("x", real(5.0)), record));
+    EXPECT_FALSE(evaluate(Condition::leaf("x", Leaf::one_of({integer(5), real(5.0)})), record));
+    EXPECT_FALSE(evaluate(Condition::leaf("x", Leaf::in_range(std::nullopt, std::nullopt)), record));
+    EXPECT_FALSE(evaluate(Condition::leaf("x", Leaf::in_range(Bound::inclusive(integer(0)),
+                                                            Bound::inclusive(integer(10)))), record));
+    EXPECT_TRUE(evaluate(Condition::negation(equals("x", integer(5))), record));
+    EXPECT_EQ(gyldan::query::detail::compare_values(real(nan), integer(5)), std::partial_ordering::unordered);
+    EXPECT_EQ(gyldan::query::detail::compare_values(integer(5), real(nan)), std::partial_ordering::unordered);
 }
 
 }  // namespace

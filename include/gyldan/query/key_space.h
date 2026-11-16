@@ -143,7 +143,7 @@ public:
         return set;
     }
 
-    // The parts not in `set`: an absent value included (CORE-44).
+    // The parts not in `set`: an absent value included (QRY-11).
     friend IntervalSet complement(const IntervalSet& set) {
         const Interval everything = universe().intervals_.front();
         IntervalSet result;
@@ -187,7 +187,7 @@ private:
 // same byte, and no part of another kind or direction does, so the region
 // is the one-byte interval [b, b + 1). The byte is read from a part the
 // public writer makes; key-encoding has no call that names a kind's region
-// (see README, finding 1).
+// (dev-docs/DESIGN.md, "The key space of a field").
 inline IntervalSet kind_region(ValueKind kind, Direction direction) {
     Value sample;
     switch (kind) {
@@ -319,7 +319,7 @@ inline std::optional<key_encoding::RangeEnd> range_end(const Value& value, Inclu
 }
 
 // The parts between two ends, of one kind, made by key-encoding's make_range
-// and kept within that kind's region (CORE-46).
+// and kept within that kind's region (QRY-13).
 inline IntervalSet between(const std::optional<key_encoding::RangeEnd>& lower,
                            const std::optional<key_encoding::RangeEnd>& upper, ValueKind kind,
                            Direction direction) {
@@ -369,7 +369,7 @@ inline IntervalSet real_range(const std::optional<Bound>& lower, const std::opti
 }  // namespace detail
 
 // The parts a value equals in a query: numbers by value across integers and
-// floats (CORE-43), every other value by kind and content.
+// floats (QRY-10), every other value by kind and content.
 inline IntervalSet points(const Value& value, Direction direction) {
     IntervalSet set = IntervalSet::point(part_of(value, direction));
     if (const auto* integer = std::get_if<std::int64_t>(&value)) {
@@ -386,10 +386,10 @@ inline IntervalSet points(const Value& value, Direction direction) {
     return set;
 }
 
-// The parts within a range (CORE-46): numbers by value over both integer and
+// The parts within a range (QRY-13): numbers by value over both integer and
 // float parts, text by bytes, false before true. Values of another kind are
 // outside. A range with no bounds holds every value of an ordered kind
-// (README, open issue 3).
+// (open decision 1 of dev-docs/REQUIREMENTS.md).
 inline IntervalSet range(const std::optional<Bound>& lower, const std::optional<Bound>& upper,
                          Direction direction) {
     const std::optional<Bound>& known = lower.has_value() ? lower : upper;
