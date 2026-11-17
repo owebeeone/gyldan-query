@@ -22,7 +22,7 @@ using Leaf = gyldan::query::Test;
 using gyldan::base::Uuid;
 
 class Generator {
-public:
+  public:
     explicit Generator(std::uint64_t seed) : random_(seed) {}
 
     // Small value sets, so equal values and cross-kind numbers (2 and 2.0) occur.
@@ -36,7 +36,7 @@ public:
             return real(reals[pick(8)]);
         }
         case 2: {
-            static const char* const texts[] = {"", "a", "ab", "b", "c"};
+            static const char *const texts[] = {"", "a", "ab", "b", "c"};
             return text(texts[pick(5)]);
         }
         case 3: {
@@ -51,7 +51,7 @@ public:
 
     Record record() {
         Record record;
-        for (const char* property : {"a", "b", "c", "d"}) {
+        for (const char *property : {"a", "b", "c", "d"}) {
             if (pick(5) != 0) {
                 record.emplace(property, value());
             }
@@ -76,8 +76,10 @@ public:
         }
     }
 
-private:
-    std::size_t pick(std::size_t count) { return std::uniform_int_distribution<std::size_t>(0, count - 1)(random_); }
+  private:
+    std::size_t pick(std::size_t count) {
+        return std::uniform_int_distribution<std::size_t>(0, count - 1)(random_);
+    }
 
     std::vector<Condition> children(int depth) {
         std::vector<Condition> parts;
@@ -96,10 +98,11 @@ private:
         Value bound_value = [&]() -> Value {
             switch (which) {
             case 0: {
-                return pick(2) == 0 ? integer(static_cast<std::int64_t>(pick(7)) - 3) : real(static_cast<double>(pick(9)) / 2.0 - 2.0);
+                return pick(2) == 0 ? integer(static_cast<std::int64_t>(pick(7)) - 3)
+                                    : real(static_cast<double>(pick(9)) / 2.0 - 2.0);
             }
             case 1: {
-                static const char* const texts[] = {"", "a", "ab", "b", "c", "d"};
+                static const char *const texts[] = {"", "a", "ab", "b", "c", "d"};
                 return text(texts[pick(6)]);
             }
             default: {
@@ -107,11 +110,12 @@ private:
             }
             }
         }();
-        return pick(2) == 0 ? Bound::inclusive(std::move(bound_value)) : Bound::exclusive(std::move(bound_value));
+        return pick(2) == 0 ? Bound::inclusive(std::move(bound_value))
+                            : Bound::exclusive(std::move(bound_value));
     }
 
     Condition leaf() {
-        static const char* const properties[] = {"a", "b", "c", "d"};
+        static const char *const properties[] = {"a", "b", "c", "d"};
         const std::string property = properties[pick(4)];
         switch (pick(4)) {
         case 0: {
@@ -143,7 +147,7 @@ struct Checked {
     std::size_t superset = 0;
 };
 
-void check(const std::vector<IndexSpec>& specs, std::uint64_t seed, Checked& checked) {
+void check(const std::vector<IndexSpec> &specs, std::uint64_t seed, Checked &checked) {
     SCOPED_TRACE(::testing::Message() << "seed " << seed);
     Generator generator(seed);
     std::vector<Record> records;
@@ -151,7 +155,7 @@ void check(const std::vector<IndexSpec>& specs, std::uint64_t seed, Checked& che
         records.push_back(generator.record());
     }
     const auto instances = instances_of(std::move(records));
-    for (const IndexSpec& spec : specs) {
+    for (const IndexSpec &spec : specs) {
         const auto map = build_index(spec, instances);
         const TreeShapedIndex<Uuid> tree(map);
         const TreeShapedIndex<Uuid>::Transaction transaction;
@@ -161,7 +165,8 @@ void check(const std::vector<IndexSpec>& specs, std::uint64_t seed, Checked& che
             const std::set<Uuid> expected = brute_force(condition, instances);
             const Plan query_plan = plan(condition, spec);
             const auto [from_map, map_stats] = run(query_plan, map);
-            const auto [from_tree, tree_stats] = run(query_plan, view, ExecutionOptions{StepBudget::steps(3)});
+            const auto [from_tree, tree_stats] =
+                run(query_plan, view, ExecutionOptions{StepBudget::steps(3)});
             const std::set<Uuid> found(from_map.begin(), from_map.end());
             ASSERT_EQ(found.size(), from_map.size()) << "an instance was found twice";
             ASSERT_EQ(std::set<Uuid>(from_tree.begin(), from_tree.end()), found);
@@ -171,13 +176,13 @@ void check(const std::vector<IndexSpec>& specs, std::uint64_t seed, Checked& che
             } else {
                 ++checked.superset;
                 std::set<Uuid> confirmed;
-                for (const Instance& instance : instances) {
+                for (const Instance &instance : instances) {
                     if (found.count(instance.id) != 0 && evaluate(condition, instance.record)) {
                         confirmed.insert(instance.id);
                     }
                 }
                 ASSERT_EQ(confirmed, expected) << "condition " << count;
-                for (const Uuid& id : expected) {
+                for (const Uuid &id : expected) {
                     ASSERT_EQ(found.count(id), 1U) << "a superset plan missed an instance";
                 }
             }
@@ -187,10 +192,14 @@ void check(const std::vector<IndexSpec>& specs, std::uint64_t seed, Checked& che
 
 TEST(Random, IndexSearchesAgreeWithEvaluation) {
     const std::vector<IndexSpec> specs{
-        IndexSpec({{"a", Direction::ascending}, {"b", Direction::ascending}, {"c", Direction::ascending}}),
+        IndexSpec({{"a", Direction::ascending},
+                   {"b", Direction::ascending},
+                   {"c", Direction::ascending}}),
         IndexSpec({{"b", Direction::descending}, {"a", Direction::ascending}}),
         IndexSpec({{"c", Direction::descending}}),
-        IndexSpec({{"a", Direction::ascending}, {"b", Direction::descending}, {"c", Direction::ascending},
+        IndexSpec({{"a", Direction::ascending},
+                   {"b", Direction::descending},
+                   {"c", Direction::ascending},
                    {"d", Direction::descending}}),
     };
     Checked checked;
@@ -202,4 +211,4 @@ TEST(Random, IndexSearchesAgreeWithEvaluation) {
     EXPECT_GT(checked.superset, 0U);
 }
 
-}  // namespace
+} // namespace

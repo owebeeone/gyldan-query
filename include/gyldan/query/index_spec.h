@@ -24,7 +24,7 @@ namespace gyldan::query {
 struct IndexField {
     std::string property;
     Direction direction = Direction::ascending;
-    friend bool operator==(const IndexField&, const IndexField&) = default;
+    friend bool operator==(const IndexField &, const IndexField &) = default;
 };
 
 // Complete means every candidate owner is represented, including owners with
@@ -32,18 +32,25 @@ struct IndexField {
 enum class IndexCoverage { complete, sparse };
 
 class IndexSpec {
-public:
+  public:
     IndexSpec() = default;
-    explicit IndexSpec(std::vector<IndexField> fields, IndexCoverage coverage = IndexCoverage::complete)
+
+    explicit IndexSpec(std::vector<IndexField> fields,
+                       IndexCoverage coverage = IndexCoverage::complete)
         : fields_(std::move(fields)), coverage_(coverage) {}
 
-    const std::vector<IndexField>& fields() const noexcept { return fields_; }
-    IndexCoverage coverage() const noexcept { return coverage_; }
+    const std::vector<IndexField> &fields() const noexcept {
+        return fields_;
+    }
+
+    IndexCoverage coverage() const noexcept {
+        return coverage_;
+    }
 
     // The index key of one instance.
-    Bytes key_for(const Record& record, const base::Uuid& owner) const {
+    Bytes key_for(const Record &record, const base::Uuid &owner) const {
         Bytes key;
-        for (const IndexField& field : fields_) {
+        for (const IndexField &field : fields_) {
             const auto found = record.find(field.property);
             const Bytes part = found == record.end() ? absent_part(field.direction)
                                                      : part_of(found->second, field.direction);
@@ -54,9 +61,9 @@ public:
         return key;
     }
 
-    friend bool operator==(const IndexSpec&, const IndexSpec&) = default;
+    friend bool operator==(const IndexSpec &, const IndexSpec &) = default;
 
-private:
+  private:
     std::vector<IndexField> fields_;
     IndexCoverage coverage_ = IndexCoverage::complete;
 };
@@ -90,13 +97,15 @@ inline LeafUse use_of(TestKind test, bool negated) noexcept {
     return LeafUse::negated;
 }
 
-template<class Binding>
-void collect_uses(const BasicCondition<Binding>& condition, bool negated, std::vector<PropertyUse>& uses) {
+template <class Binding>
+void collect_uses(const BasicCondition<Binding> &condition, bool negated,
+                  std::vector<PropertyUse> &uses) {
     switch (condition.kind()) {
     case ConditionKind::leaf: {
         const LeafUse use = use_of(condition.test().kind(), negated);
-        const auto found = std::find_if(uses.begin(), uses.end(),
-                                        [&](const PropertyUse& seen) { return seen.property == condition.property(); });
+        const auto found = std::find_if(uses.begin(), uses.end(), [&](const PropertyUse &seen) {
+            return seen.property == condition.property();
+        });
         if (found == uses.end()) {
             uses.push_back(PropertyUse{condition.property(), use});
         } else if (use < found->best) {
@@ -106,7 +115,7 @@ void collect_uses(const BasicCondition<Binding>& condition, bool negated, std::v
     }
     case ConditionKind::all_of:
     case ConditionKind::any_of: {
-        for (const auto& part : condition.parts()) {
+        for (const auto &part : condition.parts()) {
             collect_uses(part, negated, uses);
         }
         return;
@@ -118,24 +127,24 @@ void collect_uses(const BasicCondition<Binding>& condition, bool negated, std::v
     }
 }
 
-}  // namespace detail
+} // namespace detail
 
 // The index a condition would like: every property it tests, point tests
 // first, then ranges, then existence and negated tests, each group in the
 // order the properties first appear. Every field ascends. A traversal of it
 // narrows on every leading point field before the first range.
-template<class Binding>
-IndexSpec suggest_index(const BasicCondition<Binding>& condition) {
+template <class Binding> IndexSpec suggest_index(const BasicCondition<Binding> &condition) {
     std::vector<detail::PropertyUse> uses;
     detail::collect_uses(condition, false, uses);
-    std::stable_sort(uses.begin(), uses.end(),
-                     [](const detail::PropertyUse& a, const detail::PropertyUse& b) { return a.best < b.best; });
+    std::stable_sort(
+        uses.begin(), uses.end(),
+        [](const detail::PropertyUse &a, const detail::PropertyUse &b) { return a.best < b.best; });
     std::vector<IndexField> fields;
     fields.reserve(uses.size());
-    for (detail::PropertyUse& use : uses) {
+    for (detail::PropertyUse &use : uses) {
         fields.push_back(IndexField{std::move(use.property), Direction::ascending});
     }
     return IndexSpec(std::move(fields));
 }
 
-}  // namespace gyldan::query
+} // namespace gyldan::query

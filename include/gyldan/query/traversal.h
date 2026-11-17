@@ -31,21 +31,34 @@
 namespace gyldan::query {
 
 enum class StepKind {
-    match,  // the key matches; step to the next key
-    seek,   // the key does not match; seek to `seek()`
-    done,   // no key at or after this one matches
+    match, // the key matches; step to the next key
+    seek,  // the key does not match; seek to `seek()`
+    done,  // no key at or after this one matches
 };
 
 class Step {
-public:
-    static Step match() { return Step(StepKind::match, Bytes{}); }
-    static Step seek(Bytes key) { return Step(StepKind::seek, std::move(key)); }
-    static Step done() { return Step(StepKind::done, Bytes{}); }
+  public:
+    static Step match() {
+        return Step(StepKind::match, Bytes{});
+    }
 
-    StepKind kind() const noexcept { return kind_; }
-    const Bytes& seek() const noexcept { return seek_; }
+    static Step seek(Bytes key) {
+        return Step(StepKind::seek, std::move(key));
+    }
 
-private:
+    static Step done() {
+        return Step(StepKind::done, Bytes{});
+    }
+
+    StepKind kind() const noexcept {
+        return kind_;
+    }
+
+    const Bytes &seek() const noexcept {
+        return seek_;
+    }
+
+  private:
     Step(StepKind kind, Bytes seek) : kind_(kind), seek_(std::move(seek)) {}
 
     StepKind kind_;
@@ -53,8 +66,8 @@ private:
 };
 
 class Traversal {
-public:
-    explicit Traversal(const Plan& plan) : plan_(plan) {
+  public:
+    explicit Traversal(const Plan &plan) : plan_(plan) {
         if (plan.source == CandidateSource::scan) {
             throw QueryError(QueryFault::scan_required);
         }
@@ -63,8 +76,9 @@ public:
     // The first key to seek to; none when no key can match.
     std::optional<Bytes> start() const {
         std::optional<Bytes> first;
-        for (const Box& box : plan_.boxes) {
-            const Bytes& lower = box.fields.empty() ? empty_ : box.fields.front().intervals().front().lower;
+        for (const Box &box : plan_.boxes) {
+            const Bytes &lower =
+                box.fields.empty() ? empty_ : box.fields.front().intervals().front().lower;
             if (!first.has_value() || key_encoding::compare(lower, *first) < 0) {
                 first = lower;
             }
@@ -76,7 +90,7 @@ public:
     Step next(KeyView found) const {
         const std::vector<KeyView> parts = leading_parts(found);
         std::optional<Bytes> least;
-        for (const Box& box : plan_.boxes) {
+        for (const Box &box : plan_.boxes) {
             Step step = box_step(box, parts);
             if (step.kind() == StepKind::match) {
                 return step;
@@ -92,7 +106,7 @@ public:
         return Step::seek(std::move(*least));
     }
 
-private:
+  private:
     std::size_t field_count() const noexcept {
         return plan_.boxes.empty() ? 0 : plan_.boxes.front().fields.size();
     }
@@ -104,7 +118,7 @@ private:
         key_encoding::KeyReader reader(key);
         std::size_t start = 0;
         for (std::size_t field = 0; field < field_count(); ++field) {
-            (void)reader.next();  // decodes the part: dev-docs/DESIGN.md, "Not yet done"
+            (void)reader.next(); // decodes the part: dev-docs/DESIGN.md, "Not yet done"
             const std::size_t end = reader.position().native();
             parts.push_back(key.subspan(start, end - start));
             start = end;
@@ -112,7 +126,7 @@ private:
         return parts;
     }
 
-    static Step box_step(const Box& box, const std::vector<KeyView>& parts) {
+    static Step box_step(const Box &box, const std::vector<KeyView> &parts) {
         for (std::size_t field = 0; field < box.fields.size(); ++field) {
             const IntervalSet::Located located = box.fields[field].locate(parts[field]);
             switch (located.placement) {
@@ -121,7 +135,8 @@ private:
             }
             case Placement::below: {
                 Bytes seek = prefix_of(parts, field);
-                seek.insert(seek.end(), located.interval->lower.begin(), located.interval->lower.end());
+                seek.insert(seek.end(), located.interval->lower.begin(),
+                            located.interval->lower.end());
                 return Step::seek(std::move(seek));
             }
             case Placement::above_all: {
@@ -133,7 +148,7 @@ private:
     }
 
     // The leading parts before `field`, concatenated.
-    static Bytes prefix_of(const std::vector<KeyView>& parts, std::size_t field) {
+    static Bytes prefix_of(const std::vector<KeyView> &parts, std::size_t field) {
         Bytes prefix;
         for (std::size_t index = 0; index < field; ++index) {
             prefix.insert(prefix.end(), parts[index].begin(), parts[index].end());
@@ -145,25 +160,26 @@ private:
     // before it on. Past the key's part there, the next candidate is the
     // rest of its interval if any is left, else the next interval, else the
     // field before that moves on in turn.
-    static Step advance(const Box& box, const std::vector<KeyView>& parts, std::size_t above) {
+    static Step advance(const Box &box, const std::vector<KeyView> &parts, std::size_t above) {
         for (std::size_t field = above; field > 0; --field) {
             const std::size_t moving = field - 1;
-            const IntervalSet& set = box.fields[moving];
+            const IntervalSet &set = box.fields[moving];
             const Bytes past = key_encoding::end_of_prefix(parts[moving]);
             const IntervalSet::Located located = set.locate(past);
             if (located.placement == Placement::above_all) {
                 continue;
             }
             Bytes seek = prefix_of(parts, moving);
-            const Bytes& bound = located.placement == Placement::inside ? past : located.interval->lower;
+            const Bytes &bound =
+                located.placement == Placement::inside ? past : located.interval->lower;
             seek.insert(seek.end(), bound.begin(), bound.end());
             return Step::seek(std::move(seek));
         }
         return Step::done();
     }
 
-    const Plan& plan_;
+    const Plan &plan_;
     Bytes empty_;
 };
 
-}  // namespace gyldan::query
+} // namespace gyldan::query

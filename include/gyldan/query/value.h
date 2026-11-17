@@ -31,23 +31,22 @@ enum class ValueKind { boolean, integer, real, text, uuid };
 
 namespace detail {
 
-template<class... F>
-struct overloaded : F... {
+template <class... F> struct overloaded : F... {
     using F::operator()...;
 };
 
 // 2^63, exactly representable as a double.
 inline constexpr double two_to_63 = 9223372036854775808.0;
 
-}  // namespace detail
+} // namespace detail
 
-inline ValueKind kind_of(const Value& value) noexcept {
+inline ValueKind kind_of(const Value &value) noexcept {
     return std::visit(detail::overloaded{
                           [](bool) { return ValueKind::boolean; },
                           [](std::int64_t) { return ValueKind::integer; },
                           [](double) { return ValueKind::real; },
-                          [](const std::string&) { return ValueKind::text; },
-                          [](const base::Uuid&) { return ValueKind::uuid; },
+                          [](const std::string &) { return ValueKind::text; },
+                          [](const base::Uuid &) { return ValueKind::uuid; },
                       },
                       value);
 }
@@ -81,11 +80,11 @@ inline std::strong_ordering compare_exact(double real, std::int64_t integer) noe
 
 namespace detail {
 
-inline std::partial_ordering compare_values(const Value& left, const Value& right) {
+inline std::partial_ordering compare_values(const Value &left, const Value &right) {
     // A stored candidate may be NaN even though condition literals cannot be.
     // Refuse it before the finite real/integer conversion in compare_exact.
-    for (const Value* value : {&left, &right}) {
-        if (const auto* real = std::get_if<double>(value); real != nullptr && std::isnan(*real)) {
+    for (const Value *value : {&left, &right}) {
+        if (const auto *real = std::get_if<double>(value); real != nullptr && std::isnan(*real)) {
             return std::partial_ordering::unordered;
         }
     }
@@ -114,8 +113,9 @@ inline std::partial_ordering compare_values(const Value& left, const Value& righ
         return std::get<std::string>(left).compare(std::get<std::string>(right)) <=> 0;
     }
     case ValueKind::uuid: {
-        return std::get<base::Uuid>(left) == std::get<base::Uuid>(right) ? std::partial_ordering::equivalent
-                                                                         : std::partial_ordering::unordered;
+        return std::get<base::Uuid>(left) == std::get<base::Uuid>(right)
+                   ? std::partial_ordering::equivalent
+                   : std::partial_ordering::unordered;
     }
     case ValueKind::integer:
     case ValueKind::real: {
@@ -125,7 +125,7 @@ inline std::partial_ordering compare_values(const Value& left, const Value& righ
     return std::partial_ordering::unordered;
 }
 
-}  // namespace detail
+} // namespace detail
 
 // The standalone key configuration. Core supplies its own Key through a binding.
 using Key = std::variant<std::monostate, bool, std::int64_t, double, std::string>;
@@ -134,25 +134,32 @@ struct StandardValueTraits {
     using value_type = Value;
     using key_type = Key;
 
-    static bool is_nan(const Value& value) noexcept {
-        const auto* real = std::get_if<double>(&value);
+    static bool is_nan(const Value &value) noexcept {
+        const auto *real = std::get_if<double>(&value);
         return real != nullptr && std::isnan(*real);
     }
-    static bool ordered(const Value& value) noexcept {
+
+    static bool ordered(const Value &value) noexcept {
         return kind_of(value) != ValueKind::uuid && !is_nan(value);
     }
-    static bool same_order_class(const Value& a, const Value& b) noexcept {
+
+    static bool same_order_class(const Value &a, const Value &b) noexcept {
         return kind_of(a) == kind_of(b) || (is_number(kind_of(a)) && is_number(kind_of(b)));
     }
-    static std::partial_ordering compare(const Value& a, const Value& b) {
+
+    static std::partial_ordering compare(const Value &a, const Value &b) {
         return detail::compare_values(a, b);
     }
-    static bool is_no_key(const Key& key) noexcept { return std::holds_alternative<std::monostate>(key); }
-    static void validate_key(const Key& key) {
-        if (const auto* real = std::get_if<double>(&key); real != nullptr && std::isnan(*real)) {
+
+    static bool is_no_key(const Key &key) noexcept {
+        return std::holds_alternative<std::monostate>(key);
+    }
+
+    static void validate_key(const Key &key) {
+        if (const auto *real = std::get_if<double>(&key); real != nullptr && std::isnan(*real)) {
             throw QueryError(QueryFault::no_order);
         }
     }
 };
 
-}  // namespace gyldan::query
+} // namespace gyldan::query

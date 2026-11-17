@@ -17,9 +17,9 @@ using namespace gyldan::query::testing;
 using Leaf = gyldan::query::Test;
 using gyldan::base::Uuid;
 
-std::vector<std::string> properties(const IndexSpec& spec) {
+std::vector<std::string> properties(const IndexSpec &spec) {
     std::vector<std::string> names;
-    for (const IndexField& field : spec.fields()) {
+    for (const IndexField &field : spec.fields()) {
         names.push_back(field.property);
     }
     return names;
@@ -57,21 +57,30 @@ TEST(IndexEntries, OrderByFieldsThenOwner) {
     const IndexSpec spec({{"a", Direction::ascending}, {"b", Direction::descending}});
     const Uuid first = Uuid::parse("00000000-0000-4000-8000-000000000001");
     const Uuid second = Uuid::parse("00000000-0000-4000-8000-000000000002");
-    const auto key = [&](const Record& record, const Uuid& owner) { return spec.key_for(record, owner); };
-    const auto less = [](const Bytes& x, const Bytes& y) { return gyldan::key_encoding::compare(x, y) < 0; };
-    EXPECT_TRUE(less(key(Record{}, first), key(Record{{"a", integer(-100)}}, first)));      // no value first
+    const auto key = [&](const Record &record, const Uuid &owner) {
+        return spec.key_for(record, owner);
+    };
+    const auto less = [](const Bytes &x, const Bytes &y) {
+        return gyldan::key_encoding::compare(x, y) < 0;
+    };
+    EXPECT_TRUE(
+        less(key(Record{}, first), key(Record{{"a", integer(-100)}}, first))); // no value first
     EXPECT_TRUE(less(key(Record{{"a", integer(1)}, {"b", integer(9)}}, first),
-                     key(Record{{"a", integer(1)}, {"b", integer(2)}}, first)));            // b descends
-    EXPECT_TRUE(less(key(Record{{"a", integer(1)}}, first), key(Record{{"a", integer(1)}}, second)));  // owner last
-    EXPECT_TRUE(less(key(Record{{"a", integer(99)}}, first), key(Record{{"a", real(-1.0)}}, first)));  // kind order
+                     key(Record{{"a", integer(1)}, {"b", integer(2)}}, first))); // b descends
+    EXPECT_TRUE(less(key(Record{{"a", integer(1)}}, first),
+                     key(Record{{"a", integer(1)}}, second))); // owner last
+    EXPECT_TRUE(less(key(Record{{"a", integer(99)}}, first),
+                     key(Record{{"a", real(-1.0)}}, first))); // kind order
 }
 
 class Choosing : public ::testing::Test {
-protected:
+  protected:
     Choosing() {
         std::vector<Record> records;
         for (std::int64_t i = 0; i < 400; ++i) {
-            records.push_back(Record{{"a", integer(i % 20)}, {"b", integer(i % 7)}, {"c", text(i % 2 == 0 ? "x" : "y")}});
+            records.push_back(Record{{"a", integer(i % 20)},
+                                     {"b", integer(i % 7)},
+                                     {"c", text(i % 2 == 0 ? "x" : "y")}});
         }
         instances_ = instances_of(std::move(records));
         by_a_ = build_index(a_spec_, instances_);
@@ -98,7 +107,8 @@ TEST_F(Choosing, PrefersExactThenMoreLeadingFields) {
     ASSERT_TRUE(choice.has_value());
     EXPECT_EQ(*choice->spec, ab_spec_);
     std::set<Uuid> found;
-    (void)QueryPlanner<MapIndex<Uuid>>::run(*choice, [&](KeyView, const Uuid& owner) { found.insert(owner); });
+    (void)QueryPlanner<MapIndex<Uuid>>::run(
+        *choice, [&](KeyView, const Uuid &owner) { found.insert(owner); });
     EXPECT_EQ(found, brute_force(on_both, instances_));
     // Only b: the index led by b, though (a, b) holds b too.
     const auto on_b = planner.choose(equals("b", integer(5)));
@@ -108,20 +118,21 @@ TEST_F(Choosing, PrefersExactThenMoreLeadingFields) {
 
 TEST_F(Choosing, ASupersetPlanIsCheckedByTheCaller) {
     // c is in no index: the plan narrows on a, and each candidate is checked.
-    const Condition condition = Condition::all_of({equals("a", integer(3)), equals("c", text("x"))});
+    const Condition condition =
+        Condition::all_of({equals("a", integer(3)), equals("c", text("x"))});
     const Plan query_plan = plan(condition, a_spec_);
     EXPECT_EQ(query_plan.exactness, Exactness::superset);
     std::set<Uuid> confirmed;
     std::size_t candidates = 0;
-    (void)execute(query_plan, by_a_, [&](KeyView, const Uuid& owner) {
+    (void)execute(query_plan, by_a_, [&](KeyView, const Uuid &owner) {
         ++candidates;
-        for (const Instance& instance : instances_) {
+        for (const Instance &instance : instances_) {
             if (instance.id == owner && evaluate(condition, instance.record)) {
                 confirmed.insert(owner);
             }
         }
     });
-    EXPECT_EQ(candidates, 20U);  // every a = 3
+    EXPECT_EQ(candidates, 20U); // every a = 3
     EXPECT_EQ(confirmed, brute_force(condition, instances_));
 }
 
@@ -137,8 +148,8 @@ TEST_F(Choosing, TooManyBoxesBecomeOneCoveringBox) {
     EXPECT_EQ(query_plan.exactness, Exactness::superset);
     EXPECT_EQ(query_plan.boxes.size(), 1U);
     std::set<Uuid> confirmed;
-    (void)execute(query_plan, by_ab_, [&](KeyView, const Uuid& owner) {
-        for (const Instance& instance : instances_) {
+    (void)execute(query_plan, by_ab_, [&](KeyView, const Uuid &owner) {
+        for (const Instance &instance : instances_) {
             if (instance.id == owner && evaluate(condition, instance.record)) {
                 confirmed.insert(owner);
             }
@@ -152,7 +163,9 @@ TEST_F(Choosing, OrsOnOneFieldStayOneBox) {
     for (std::int64_t i = 0; i < 100; ++i) {
         values.push_back(equals("a", integer(i)));
     }
-    const Plan query_plan = plan(Condition::all_of({Condition::any_of(std::move(values)), equals("b", integer(2))}), ab_spec_);
+    const Plan query_plan =
+        plan(Condition::all_of({Condition::any_of(std::move(values)), equals("b", integer(2))}),
+             ab_spec_);
     EXPECT_EQ(query_plan.exactness, Exactness::exact);
     EXPECT_EQ(query_plan.boxes.size(), 1U);
 }
@@ -164,14 +177,16 @@ TEST_F(Choosing, WorksOverTheTreeShapedIndexToo) {
     QueryPlanner<TreeIndexView<Uuid>> planner;
     planner.add(ab_spec_, view);
     const Condition condition = Condition::all_of({
-        Condition::leaf("a", Leaf::in_range(Bound::inclusive(integer(5)), Bound::exclusive(real(7.5)))),
+        Condition::leaf("a",
+                        Leaf::in_range(Bound::inclusive(integer(5)), Bound::exclusive(real(7.5)))),
         Condition::negation(equals("b", integer(0))),
     });
     const auto choice = planner.choose(condition);
     ASSERT_TRUE(choice.has_value());
     std::set<Uuid> found;
-    (void)QueryPlanner<TreeIndexView<Uuid>>::run(*choice, [&](KeyView, const Uuid& owner) { found.insert(owner); });
+    (void)QueryPlanner<TreeIndexView<Uuid>>::run(
+        *choice, [&](KeyView, const Uuid &owner) { found.insert(owner); });
     EXPECT_EQ(found, brute_force(condition, instances_));
 }
 
-}  // namespace
+} // namespace

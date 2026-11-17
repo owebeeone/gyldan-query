@@ -35,16 +35,17 @@ using key_encoding::Direction;
 using key_encoding::KeyView;
 
 // The encoded part of a value, in a direction.
-inline Bytes part_of(const Value& value, Direction direction) {
+inline Bytes part_of(const Value &value, Direction direction) {
     key_encoding::KeyWriter writer;
     std::visit(detail::overloaded{
                    [&](bool flag) { writer.boolean(flag, direction); },
                    [&](std::int64_t integer) {
-                       writer.integer(key_encoding::SignedInteger64::from_native(integer), direction);
+                       writer.integer(key_encoding::SignedInteger64::from_native(integer),
+                                      direction);
                    },
                    [&](double real) { writer.real(real, direction); },
-                   [&](const std::string& text) { writer.text(text, direction); },
-                   [&](const base::Uuid& uuid) { writer.uuid(uuid.bytes(), direction); },
+                   [&](const std::string &text) { writer.text(text, direction); },
+                   [&](const base::Uuid &uuid) { writer.uuid(uuid.bytes(), direction); },
                },
                value);
     return writer.take();
@@ -62,15 +63,17 @@ inline Bytes absent_part(Direction direction) {
 struct Interval {
     Bytes lower;
     Bytes upper;
-    friend bool operator==(const Interval&, const Interval&) = default;
+    friend bool operator==(const Interval &, const Interval &) = default;
 };
 
 // Where a part lies relative to a set.
 enum class Placement { inside, below, above_all };
 
 class IntervalSet {
-public:
-    static IntervalSet empty() { return IntervalSet(); }
+  public:
+    static IntervalSet empty() {
+        return IntervalSet();
+    }
 
     // Every part there is: from the empty string up to the sentinel, which
     // is above the first byte of every part.
@@ -89,23 +92,32 @@ public:
     }
 
     // The one part `part`.
-    static IntervalSet point(const Bytes& part) {
+    static IntervalSet point(const Bytes &part) {
         return of(Interval{part, key_encoding::end_of_prefix(part)});
     }
 
-    bool is_empty() const noexcept { return intervals_.empty(); }
-    bool is_universe() const { return *this == universe(); }
-    const std::vector<Interval>& intervals() const noexcept { return intervals_; }
+    bool is_empty() const noexcept {
+        return intervals_.empty();
+    }
+
+    bool is_universe() const {
+        return *this == universe();
+    }
+
+    const std::vector<Interval> &intervals() const noexcept {
+        return intervals_;
+    }
 
     struct Located {
         Placement placement;
-        const Interval* interval;  // the one holding the part, or the next above it; null above all
+        const Interval *interval; // the one holding the part, or the next above it; null above all
     };
 
     Located locate(KeyView part) const noexcept {
-        const auto above = std::partition_point(intervals_.begin(), intervals_.end(), [&](const Interval& interval) {
-            return key_encoding::compare(interval.upper, part) <= 0;
-        });
+        const auto above = std::partition_point(
+            intervals_.begin(), intervals_.end(), [&](const Interval &interval) {
+                return key_encoding::compare(interval.upper, part) <= 0;
+            });
         if (above == intervals_.end()) {
             return {Placement::above_all, nullptr};
         }
@@ -115,22 +127,24 @@ public:
         return {Placement::below, &*above};
     }
 
-    friend IntervalSet unite(const IntervalSet& left, const IntervalSet& right) {
+    friend IntervalSet unite(const IntervalSet &left, const IntervalSet &right) {
         IntervalSet set;
         set.intervals_ = left.intervals_;
-        set.intervals_.insert(set.intervals_.end(), right.intervals_.begin(), right.intervals_.end());
+        set.intervals_.insert(set.intervals_.end(), right.intervals_.begin(),
+                              right.intervals_.end());
         set.normalize();
         return set;
     }
 
-    friend IntervalSet intersect(const IntervalSet& left, const IntervalSet& right) {
+    friend IntervalSet intersect(const IntervalSet &left, const IntervalSet &right) {
         IntervalSet set;
         auto a = left.intervals_.begin();
         auto b = right.intervals_.begin();
         while (a != left.intervals_.end() && b != right.intervals_.end()) {
-            const Bytes& lower = key_encoding::compare(a->lower, b->lower) >= 0 ? a->lower : b->lower;
+            const Bytes &lower =
+                key_encoding::compare(a->lower, b->lower) >= 0 ? a->lower : b->lower;
             const bool a_first = key_encoding::compare(a->upper, b->upper) <= 0;
-            const Bytes& upper = a_first ? a->upper : b->upper;
+            const Bytes &upper = a_first ? a->upper : b->upper;
             if (key_encoding::compare(lower, upper) < 0) {
                 set.intervals_.push_back(Interval{lower, upper});
             }
@@ -144,11 +158,11 @@ public:
     }
 
     // The parts not in `set`: an absent value included (QRY-11).
-    friend IntervalSet complement(const IntervalSet& set) {
+    friend IntervalSet complement(const IntervalSet &set) {
         const Interval everything = universe().intervals_.front();
         IntervalSet result;
         Bytes previous = everything.lower;
-        for (const Interval& interval : set.intervals_) {
+        for (const Interval &interval : set.intervals_) {
             if (key_encoding::compare(previous, interval.lower) < 0) {
                 result.intervals_.push_back(Interval{previous, interval.lower});
             }
@@ -160,16 +174,17 @@ public:
         return result;
     }
 
-    friend bool operator==(const IntervalSet&, const IntervalSet&) = default;
+    friend bool operator==(const IntervalSet &, const IntervalSet &) = default;
 
-private:
+  private:
     void normalize() {
-        std::sort(intervals_.begin(), intervals_.end(), [](const Interval& a, const Interval& b) {
+        std::sort(intervals_.begin(), intervals_.end(), [](const Interval &a, const Interval &b) {
             return key_encoding::compare(a.lower, b.lower) < 0;
         });
         std::vector<Interval> merged;
-        for (Interval& interval : intervals_) {
-            if (!merged.empty() && key_encoding::compare(interval.lower, merged.back().upper) <= 0) {
+        for (Interval &interval : intervals_) {
+            if (!merged.empty() &&
+                key_encoding::compare(interval.lower, merged.back().upper) <= 0) {
                 if (key_encoding::compare(interval.upper, merged.back().upper) > 0) {
                     merged.back().upper = std::move(interval.upper);
                 }
@@ -235,9 +250,9 @@ struct RealEnd {
 };
 
 // The least int64 n with n >= bound (inclusive) or n > bound (exclusive).
-inline IntegerEnd integer_lower(const Bound& bound) {
+inline IntegerEnd integer_lower(const Bound &bound) {
     const bool exclusive = bound.inclusion == Inclusion::exclusive;
-    if (const auto* integer = std::get_if<std::int64_t>(&bound.value)) {
+    if (const auto *integer = std::get_if<std::int64_t>(&bound.value)) {
         if (!exclusive) {
             return {EndKind::at, *integer};
         }
@@ -265,9 +280,9 @@ inline IntegerEnd integer_lower(const Bound& bound) {
 }
 
 // The greatest int64 n with n <= bound (inclusive) or n < bound (exclusive).
-inline IntegerEnd integer_upper(const Bound& bound) {
+inline IntegerEnd integer_upper(const Bound &bound) {
     const bool exclusive = bound.inclusion == Inclusion::exclusive;
-    if (const auto* integer = std::get_if<std::int64_t>(&bound.value)) {
+    if (const auto *integer = std::get_if<std::int64_t>(&bound.value)) {
         if (!exclusive) {
             return {EndKind::at, *integer};
         }
@@ -296,8 +311,8 @@ inline IntegerEnd integer_upper(const Bound& bound) {
 
 // The doubles at or above (below) an integer bound, as a float end. When the
 // integer has no exact double, the nearest double on the inside is inclusive.
-inline RealEnd real_end(const Bound& bound, bool is_lower) {
-    if (const auto* real = std::get_if<double>(&bound.value)) {
+inline RealEnd real_end(const Bound &bound, bool is_lower) {
+    if (const auto *real = std::get_if<double>(&bound.value)) {
         return {EndKind::at, *real, bound.inclusion};
     }
     const std::int64_t integer = std::get<std::int64_t>(bound.value);
@@ -308,32 +323,37 @@ inline RealEnd real_end(const Bound& bound, bool is_lower) {
     }
     const double infinity = std::numeric_limits<double>::infinity();
     if (is_lower) {
-        return {EndKind::at, order < 0 ? std::nextafter(nearest, infinity) : nearest, Inclusion::inclusive};
+        return {EndKind::at, order < 0 ? std::nextafter(nearest, infinity) : nearest,
+                Inclusion::inclusive};
     }
-    return {EndKind::at, order > 0 ? std::nextafter(nearest, -infinity) : nearest, Inclusion::inclusive};
+    return {EndKind::at, order > 0 ? std::nextafter(nearest, -infinity) : nearest,
+            Inclusion::inclusive};
 }
 
-inline std::optional<key_encoding::RangeEnd> range_end(const Value& value, Inclusion inclusion,
+inline std::optional<key_encoding::RangeEnd> range_end(const Value &value, Inclusion inclusion,
                                                        Direction direction) {
     return key_encoding::RangeEnd{part_of(value, direction), inclusion};
 }
 
 // The parts between two ends, of one kind, made by key-encoding's make_range
 // and kept within that kind's region (QRY-13).
-inline IntervalSet between(const std::optional<key_encoding::RangeEnd>& lower,
-                           const std::optional<key_encoding::RangeEnd>& upper, ValueKind kind,
+inline IntervalSet between(const std::optional<key_encoding::RangeEnd> &lower,
+                           const std::optional<key_encoding::RangeEnd> &upper, ValueKind kind,
                            Direction direction) {
     const auto range = key_encoding::make_range(KeyView(), lower, upper, direction);
     if (!range.has_value()) {
         return IntervalSet::empty();
     }
-    return intersect(IntervalSet::of(Interval{range->lower, range->upper}), kind_region(kind, direction));
+    return intersect(IntervalSet::of(Interval{range->lower, range->upper}),
+                     kind_region(kind, direction));
 }
 
-inline IntervalSet integer_range(const std::optional<Bound>& lower, const std::optional<Bound>& upper,
-                                 Direction direction) {
-    const IntegerEnd low = lower.has_value() ? integer_lower(*lower) : IntegerEnd{EndKind::unbounded};
-    const IntegerEnd high = upper.has_value() ? integer_upper(*upper) : IntegerEnd{EndKind::unbounded};
+inline IntervalSet integer_range(const std::optional<Bound> &lower,
+                                 const std::optional<Bound> &upper, Direction direction) {
+    const IntegerEnd low =
+        lower.has_value() ? integer_lower(*lower) : IntegerEnd{EndKind::unbounded};
+    const IntegerEnd high =
+        upper.has_value() ? integer_upper(*upper) : IntegerEnd{EndKind::unbounded};
     if (low.kind == EndKind::impossible || high.kind == EndKind::impossible) {
         return IntervalSet::empty();
     }
@@ -351,7 +371,7 @@ inline IntervalSet integer_range(const std::optional<Bound>& lower, const std::o
     return between(low_end, high_end, ValueKind::integer, direction);
 }
 
-inline IntervalSet real_range(const std::optional<Bound>& lower, const std::optional<Bound>& upper,
+inline IntervalSet real_range(const std::optional<Bound> &lower, const std::optional<Bound> &upper,
                               Direction direction) {
     std::optional<key_encoding::RangeEnd> low_end;
     std::optional<key_encoding::RangeEnd> high_end;
@@ -366,21 +386,22 @@ inline IntervalSet real_range(const std::optional<Bound>& lower, const std::opti
     return between(low_end, high_end, ValueKind::real, direction);
 }
 
-}  // namespace detail
+} // namespace detail
 
 // The parts a value equals in a query: numbers by value across integers and
 // floats (QRY-10), every other value by kind and content.
-inline IntervalSet points(const Value& value, Direction direction) {
+inline IntervalSet points(const Value &value, Direction direction) {
     IntervalSet set = IntervalSet::point(part_of(value, direction));
-    if (const auto* integer = std::get_if<std::int64_t>(&value)) {
+    if (const auto *integer = std::get_if<std::int64_t>(&value)) {
         const auto real = static_cast<double>(*integer);
         if (compare_exact(real, *integer) == std::strong_ordering::equal) {
             set = unite(set, IntervalSet::point(part_of(Value(real), direction)));
         }
-    } else if (const auto* real = std::get_if<double>(&value)) {
+    } else if (const auto *real = std::get_if<double>(&value)) {
         if (std::isfinite(*real) && std::trunc(*real) == *real && *real >= -detail::two_to_63 &&
             *real < detail::two_to_63) {
-            set = unite(set, IntervalSet::point(part_of(Value(static_cast<std::int64_t>(*real)), direction)));
+            set = unite(set, IntervalSet::point(
+                                 part_of(Value(static_cast<std::int64_t>(*real)), direction)));
         }
     }
     return set;
@@ -390,19 +411,21 @@ inline IntervalSet points(const Value& value, Direction direction) {
 // float parts, text by bytes, false before true. Values of another kind are
 // outside. A range with no bounds holds every value of an ordered kind
 // (open decision 1 of dev-docs/REQUIREMENTS.md).
-inline IntervalSet range(const std::optional<Bound>& lower, const std::optional<Bound>& upper,
+inline IntervalSet range(const std::optional<Bound> &lower, const std::optional<Bound> &upper,
                          Direction direction) {
-    const std::optional<Bound>& known = lower.has_value() ? lower : upper;
+    const std::optional<Bound> &known = lower.has_value() ? lower : upper;
     if (!known.has_value()) {
         IntervalSet set = IntervalSet::empty();
-        for (const ValueKind kind : {ValueKind::boolean, ValueKind::integer, ValueKind::real, ValueKind::text}) {
+        for (const ValueKind kind :
+             {ValueKind::boolean, ValueKind::integer, ValueKind::real, ValueKind::text}) {
             set = unite(set, kind_region(kind, direction));
         }
         return set;
     }
     const ValueKind kind = kind_of(known->value);
     if (is_number(kind)) {
-        return unite(detail::integer_range(lower, upper, direction), detail::real_range(lower, upper, direction));
+        return unite(detail::integer_range(lower, upper, direction),
+                     detail::real_range(lower, upper, direction));
     }
     std::optional<key_encoding::RangeEnd> low_end;
     std::optional<key_encoding::RangeEnd> high_end;
@@ -416,12 +439,12 @@ inline IntervalSet range(const std::optional<Bound>& lower, const std::optional<
 }
 
 // The parts a test accepts on a field in `direction`.
-inline IntervalSet accepted(const Test& test, Direction direction) {
+inline IntervalSet accepted(const Test &test, Direction direction) {
     switch (test.kind()) {
     case TestKind::equals:
     case TestKind::one_of: {
         IntervalSet set = IntervalSet::empty();
-        for (const Value& value : test.values()) {
+        for (const Value &value : test.values()) {
             set = unite(set, points(value, direction));
         }
         return set;
@@ -436,4 +459,4 @@ inline IntervalSet accepted(const Test& test, Direction direction) {
     return IntervalSet::empty();
 }
 
-}  // namespace gyldan::query
+} // namespace gyldan::query

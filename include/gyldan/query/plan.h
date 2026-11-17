@@ -23,18 +23,18 @@ namespace gyldan::query {
 
 struct Box {
     std::vector<IntervalSet> fields;
-    friend bool operator==(const Box&, const Box&) = default;
+    friend bool operator==(const Box &, const Box &) = default;
 };
 
 enum class Exactness {
-    exact,     // the index keys the plan matches are exactly the instances that satisfy the condition
-    superset,  // they include them; each candidate is to be checked against the condition
+    exact, // the index keys the plan matches are exactly the instances that satisfy the condition
+    superset, // they include them; each candidate is to be checked against the condition
 };
 
 enum class CandidateSource { index, scan };
 
 struct Plan {
-    std::vector<Box> boxes;  // no boxes: the condition holds for no instance
+    std::vector<Box> boxes; // no boxes: the condition holds for no instance
     Exactness exactness = Exactness::exact;
     CandidateSource source = CandidateSource::index;
 };
@@ -43,8 +43,9 @@ struct Plan {
 // then widens safely, never aliases null references to null or absence. A custom
 // interval policy may return an exact set for a leaf it supports, or nullopt.
 struct DefaultLeafIntervals {
-    template<class Binding>
-    std::optional<IntervalSet> operator()(const BasicCondition<Binding>& leaf, Direction direction) const {
+    template <class Binding>
+    std::optional<IntervalSet> operator()(const BasicCondition<Binding> &leaf,
+                                          Direction direction) const {
         if constexpr (std::is_same_v<Binding, StandardValueTraits>) {
             if (leaf.look().kind() == LookKind::single_value) {
                 return accepted(leaf.test(), direction);
@@ -60,12 +61,12 @@ namespace detail {
 // becomes a superset (open decision 5 of dev-docs/REQUIREMENTS.md).
 inline constexpr std::size_t largest_plan = 64;
 
-template<class Binding, class LeafIntervals>
-class Planner {
-public:
-    explicit Planner(const IndexSpec& spec, const LeafIntervals& intervals) : spec_(spec), intervals_(intervals) {}
+template <class Binding, class LeafIntervals> class Planner {
+  public:
+    explicit Planner(const IndexSpec &spec, const LeafIntervals &intervals)
+        : spec_(spec), intervals_(intervals) {}
 
-    Plan plan(const BasicCondition<Binding>& condition) {
+    Plan plan(const BasicCondition<Binding> &condition) {
         Plan result;
         if (spec_.coverage() == IndexCoverage::sparse) {
             result.boxes = {everything()};
@@ -78,13 +79,13 @@ public:
         return result;
     }
 
-private:
+  private:
     Box everything() const {
         return Box{std::vector<IntervalSet>(spec_.fields().size(), IntervalSet::universe())};
     }
 
-    std::optional<std::size_t> field_of(const std::string& property) const {
-        const auto& fields = spec_.fields();
+    std::optional<std::size_t> field_of(const std::string &property) const {
+        const auto &fields = spec_.fields();
         for (std::size_t index = 0; index < fields.size(); ++index) {
             if (fields[index].property == property) {
                 return index;
@@ -93,7 +94,7 @@ private:
         return std::nullopt;
     }
 
-    std::vector<Box> boxes(const BasicCondition<Binding>& condition, bool negated) {
+    std::vector<Box> boxes(const BasicCondition<Binding> &condition, bool negated) {
         switch (condition.kind()) {
         case ConditionKind::leaf: {
             const std::optional<std::size_t> field = field_of(condition.property());
@@ -125,15 +126,16 @@ private:
             const bool conjunction = (condition.kind() == ConditionKind::all_of) != negated;
             if (conjunction) {
                 std::vector<Box> result{everything()};
-                for (const auto& part : condition.parts()) {
+                for (const auto &part : condition.parts()) {
                     result = cross(result, boxes(part, negated));
                 }
                 return result;
             }
             std::vector<Box> result;
-            for (const auto& part : condition.parts()) {
+            for (const auto &part : condition.parts()) {
                 std::vector<Box> more = boxes(part, negated);
-                result.insert(result.end(), std::make_move_iterator(more.begin()), std::make_move_iterator(more.end()));
+                result.insert(result.end(), std::make_move_iterator(more.begin()),
+                              std::make_move_iterator(more.end()));
             }
             return limited(merged(std::move(result)));
         }
@@ -142,10 +144,10 @@ private:
     }
 
     // Every box of `left` meets every box of `right`.
-    std::vector<Box> cross(const std::vector<Box>& left, const std::vector<Box>& right) {
+    std::vector<Box> cross(const std::vector<Box> &left, const std::vector<Box> &right) {
         std::vector<Box> result;
-        for (const Box& a : left) {
-            for (const Box& b : right) {
+        for (const Box &a : left) {
+            for (const Box &b : right) {
                 Box box;
                 bool empty = false;
                 for (std::size_t field = 0; field < a.fields.size(); ++field) {
@@ -169,12 +171,14 @@ private:
             changed = false;
             for (std::size_t i = 0; i < boxes.size() && !changed; ++i) {
                 for (std::size_t j = i + 1; j < boxes.size() && !changed; ++j) {
-                    const std::optional<std::size_t> differing = only_difference(boxes[i], boxes[j]);
+                    const std::optional<std::size_t> differing =
+                        only_difference(boxes[i], boxes[j]);
                     if (!differing.has_value() && boxes[i] != boxes[j]) {
                         continue;
                     }
                     if (differing.has_value()) {
-                        boxes[i].fields[*differing] = unite(boxes[i].fields[*differing], boxes[j].fields[*differing]);
+                        boxes[i].fields[*differing] =
+                            unite(boxes[i].fields[*differing], boxes[j].fields[*differing]);
                     }
                     boxes.erase(boxes.begin() + static_cast<std::ptrdiff_t>(j));
                     changed = true;
@@ -186,7 +190,7 @@ private:
 
     // The one field in which two boxes differ; none if they are equal or
     // differ in more than one.
-    static std::optional<std::size_t> only_difference(const Box& a, const Box& b) {
+    static std::optional<std::size_t> only_difference(const Box &a, const Box &b) {
         std::optional<std::size_t> differing;
         for (std::size_t field = 0; field < a.fields.size(); ++field) {
             if (a.fields[field] != b.fields[field]) {
@@ -206,7 +210,7 @@ private:
         }
         exact_ = false;
         Box hull = boxes.front();
-        for (const Box& box : boxes) {
+        for (const Box &box : boxes) {
             for (std::size_t field = 0; field < hull.fields.size(); ++field) {
                 hull.fields[field] = unite(hull.fields[field], box.fields[field]);
             }
@@ -214,17 +218,18 @@ private:
         return {std::move(hull)};
     }
 
-    const IndexSpec& spec_;
-    const LeafIntervals& intervals_;
+    const IndexSpec &spec_;
+    const LeafIntervals &intervals_;
     bool exact_ = true;
 };
 
-}  // namespace detail
+} // namespace detail
 
 // The plan for searching an index of `spec` for `condition`.
-template<class Binding, class LeafIntervals = DefaultLeafIntervals>
-Plan plan(const BasicCondition<Binding>& condition, const IndexSpec& spec, const LeafIntervals& intervals = {}) {
+template <class Binding, class LeafIntervals = DefaultLeafIntervals>
+Plan plan(const BasicCondition<Binding> &condition, const IndexSpec &spec,
+          const LeafIntervals &intervals = {}) {
     return detail::Planner<Binding, LeafIntervals>(spec, intervals).plan(condition);
 }
 
-}  // namespace gyldan::query
+} // namespace gyldan::query

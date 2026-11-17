@@ -24,33 +24,51 @@ namespace gyldan::query {
 
 // A number of index operations.
 class OperationCount : public base::TypedNumber<OperationCount, std::uint64_t> {
-public:
-    static constexpr OperationCount zero() noexcept { return OperationCount(0); }
-    constexpr OperationCount next() const noexcept { return OperationCount(raw() + 1); }
+  public:
+    static constexpr OperationCount zero() noexcept {
+        return OperationCount(0);
+    }
 
-private:
+    constexpr OperationCount next() const noexcept {
+        return OperationCount(raw() + 1);
+    }
+
+  private:
     friend struct base::NumberAccess;
+
     constexpr explicit OperationCount(std::uint64_t value) noexcept : TypedNumber(value) {}
-    static constexpr OperationCount from_representation(std::uint64_t value) noexcept { return OperationCount(value); }
+
+    static constexpr OperationCount from_representation(std::uint64_t value) noexcept {
+        return OperationCount(value);
+    }
 };
 
 struct TraversalStats {
-    OperationCount seeks = OperationCount::zero();     // lower_bound calls
-    OperationCount steps = OperationCount::zero();     // next calls
-    OperationCount examined = OperationCount::zero();  // keys the traversal was shown
-    OperationCount matches = OperationCount::zero();   // keys given to the caller
+    OperationCount seeks = OperationCount::zero();    // lower_bound calls
+    OperationCount steps = OperationCount::zero();    // next calls
+    OperationCount examined = OperationCount::zero(); // keys the traversal was shown
+    OperationCount matches = OperationCount::zero();  // keys given to the caller
 };
 
 // How many entries to step through towards a seek key before seeking.
 class StepBudget : public base::TypedNumber<StepBudget, std::uint32_t> {
-public:
-    static constexpr StepBudget none() noexcept { return StepBudget(0); }
-    static constexpr StepBudget steps(std::uint32_t count) noexcept { return StepBudget(count); }
+  public:
+    static constexpr StepBudget none() noexcept {
+        return StepBudget(0);
+    }
 
-private:
+    static constexpr StepBudget steps(std::uint32_t count) noexcept {
+        return StepBudget(count);
+    }
+
+  private:
     friend struct base::NumberAccess;
+
     constexpr explicit StepBudget(std::uint32_t value) noexcept : TypedNumber(value) {}
-    static constexpr StepBudget from_representation(std::uint32_t value) noexcept { return StepBudget(value); }
+
+    static constexpr StepBudget from_representation(std::uint32_t value) noexcept {
+        return StepBudget(value);
+    }
 };
 
 struct ExecutionOptions {
@@ -60,8 +78,9 @@ struct ExecutionOptions {
 // Calls `visit(key, value)` for every entry of `index` that `plan` matches,
 // in key order. A superset plan's entries are candidates for the caller to
 // check against the condition.
-template<OrderedIndex Index, class Visit>
-TraversalStats execute(const Plan& plan, const Index& index, Visit&& visit, ExecutionOptions options = {}) {
+template <OrderedIndex Index, class Visit>
+TraversalStats execute(const Plan &plan, const Index &index, Visit &&visit,
+                       ExecutionOptions options = {}) {
     if (plan.source == CandidateSource::scan) {
         throw QueryError(QueryFault::scan_required);
     }
@@ -112,32 +131,38 @@ TraversalStats execute(const Plan& plan, const Index& index, Visit&& visit, Exec
 // through a reader for its captured owner view, and emit each owner once.
 // owner_of(held) returns a stable ordered identity; reader_for(owner) returns
 // a reader whose selected values live through evaluation. No decoded tree copy.
-template<class Binding, OrderedIndex Index, class OwnerOf, class ReaderFor, class Visit>
-TraversalStats execute_filtered(const BasicCondition<Binding>& condition, const Plan& candidate_plan,
-                                const Index& index, OwnerOf&& owner_of, ReaderFor&& reader_for, Visit&& visit,
+template <class Binding, OrderedIndex Index, class OwnerOf, class ReaderFor, class Visit>
+TraversalStats execute_filtered(const BasicCondition<Binding> &condition,
+                                const Plan &candidate_plan, const Index &index, OwnerOf &&owner_of,
+                                ReaderFor &&reader_for, Visit &&visit,
                                 ExecutionOptions options = {}) {
-    using Held = decltype(IndexTraits<Index>::value(std::declval<typename IndexTraits<Index>::cursor>()));
+    using Held =
+        decltype(IndexTraits<Index>::value(std::declval<typename IndexTraits<Index>::cursor>()));
     using Owner = std::remove_cvref_t<std::invoke_result_t<OwnerOf, Held>>;
     std::set<Owner> seen;
-    return execute(candidate_plan, index, [&](KeyView, const auto& held) {
-        const Owner owner = std::invoke(owner_of, held);
-        if (seen.insert(owner).second && evaluate(condition, std::invoke(reader_for, owner))) {
-            std::invoke(visit, owner);
-        }
-    }, options);
+    return execute(
+        candidate_plan, index,
+        [&](KeyView, const auto &held) {
+            const Owner owner = std::invoke(owner_of, held);
+            if (seen.insert(owner).second && evaluate(condition, std::invoke(reader_for, owner))) {
+                std::invoke(visit, owner);
+            }
+        },
+        options);
 }
 
 // Explicit fallback for sparse/unrepresentable index universes. The caller
 // supplies every candidate identity in the captured view, never a sparse index.
-template<class Binding, class Owners, class ReaderFor, class Visit>
-void scan(const BasicCondition<Binding>& condition, const Owners& owners, ReaderFor&& reader_for, Visit&& visit) {
+template <class Binding, class Owners, class ReaderFor, class Visit>
+void scan(const BasicCondition<Binding> &condition, const Owners &owners, ReaderFor &&reader_for,
+          Visit &&visit) {
     using Owner = std::remove_cvref_t<decltype(*std::begin(owners))>;
     std::set<Owner> seen;
-    for (const auto& owner : owners) {
+    for (const auto &owner : owners) {
         if (seen.insert(owner).second && evaluate(condition, std::invoke(reader_for, owner))) {
             std::invoke(visit, owner);
         }
     }
 }
 
-}  // namespace gyldan::query
+} // namespace gyldan::query

@@ -33,7 +33,8 @@ std::vector<Instance> grid() {
 Condition grid_query() {
     return Condition::all_of({
         Condition::leaf("a", Leaf::one_of({integer(3), integer(50), integer(97)})),
-        Condition::leaf("b", Leaf::in_range(Bound::inclusive(integer(10)), Bound::exclusive(integer(13)))),
+        Condition::leaf(
+            "b", Leaf::in_range(Bound::inclusive(integer(10)), Bound::exclusive(integer(13)))),
     });
 }
 
@@ -72,18 +73,20 @@ TEST(Traversal, IntegerPointsBringFloatPointsToo) {
     });
     const auto [found, stats] = run(plan(points_only, spec), index);
     EXPECT_EQ(std::set<Uuid>(found.begin(), found.end()), brute_force(points_only, instances));
-    EXPECT_EQ(count(stats.examined), 18U);  // the same shape: float points 10.0, 11.0, 12.0
+    EXPECT_EQ(count(stats.examined), 18U); // the same shape: float points 10.0, 11.0, 12.0
 }
 
 TEST(Traversal, ResultsAreInKeyOrderAndUnique) {
     const auto instances = grid();
     const IndexSpec spec({{"a", Direction::ascending}, {"b", Direction::ascending}});
     const auto index = build_index(spec, instances);
-    const Condition condition = Condition::any_of({equals("a", integer(5)), equals("b", integer(5))});
+    const Condition condition =
+        Condition::any_of({equals("a", integer(5)), equals("b", integer(5))});
     std::vector<Bytes> keys;
-    (void)execute(plan(condition, spec), index, [&](KeyView key, const Uuid&) { keys.emplace_back(key.begin(), key.end()); });
+    (void)execute(plan(condition, spec), index,
+                  [&](KeyView key, const Uuid &) { keys.emplace_back(key.begin(), key.end()); });
     EXPECT_EQ(keys.size(), static_cast<std::size_t>(2 * side - 1));
-    EXPECT_TRUE(std::is_sorted(keys.begin(), keys.end(), [](const Bytes& x, const Bytes& y) {
+    EXPECT_TRUE(std::is_sorted(keys.begin(), keys.end(), [](const Bytes &x, const Bytes &y) {
         return gyldan::key_encoding::compare(x, y) < 0;
     }));
     EXPECT_EQ(std::adjacent_find(keys.begin(), keys.end()), keys.end());
@@ -124,7 +127,8 @@ TEST(Traversal, StepBudgetTradesSeeksForSteps) {
     const auto index = build_index(spec, instances);
     const Plan query_plan = plan(grid_query(), spec);
     const auto [seeking, seek_stats] = run(query_plan, index);
-    const auto [stepping, step_stats] = run(query_plan, index, ExecutionOptions{StepBudget::steps(200)});
+    const auto [stepping, step_stats] =
+        run(query_plan, index, ExecutionOptions{StepBudget::steps(200)});
     EXPECT_EQ(seeking, stepping);
     EXPECT_LT(count(step_stats.seeks), count(seek_stats.seeks));
     EXPECT_GT(count(step_stats.steps), count(seek_stats.steps));
@@ -141,15 +145,15 @@ TEST(Traversal, AbsentValuesAndNegation) {
     const IndexSpec spec({{"a", Direction::ascending}, {"b", Direction::ascending}});
     const auto index = build_index(spec, instances);
     const std::vector<Condition> conditions{
-        Condition::negation(equals("a", integer(1))),               // includes no value (QRY-11)
+        Condition::negation(equals("a", integer(1))), // includes no value (QRY-11)
         Condition::leaf("a", Leaf::exists()),
         Condition::negation(Condition::leaf("b", Leaf::exists())),
-        equals("a", integer(1)),                                    // both 1 and 1.0 (QRY-10)
-        Condition::all_of({}),                                      // every instance (QRY-12)
-        Condition::any_of({}),                                      // none
+        equals("a", integer(1)), // both 1 and 1.0 (QRY-10)
+        Condition::all_of({}),   // every instance (QRY-12)
+        Condition::any_of({}),   // none
         Condition::negation(Condition::any_of({equals("a", integer(2)), equals("b", integer(2))})),
     };
-    for (const Condition& condition : conditions) {
+    for (const Condition &condition : conditions) {
         const Plan query_plan = plan(condition, spec);
         EXPECT_EQ(query_plan.exactness, Exactness::exact);
         const auto [found, stats] = run(query_plan, index);
@@ -169,4 +173,4 @@ TEST(Traversal, NothingToFindMeansNoSeek) {
     EXPECT_LE(count(beyond_stats.examined), 1U);
 }
 
-}  // namespace
+} // namespace

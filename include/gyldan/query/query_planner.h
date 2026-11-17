@@ -22,23 +22,24 @@
 
 namespace gyldan::query {
 
-template<OrderedIndex Index>
-class QueryPlanner {
-public:
+template <OrderedIndex Index> class QueryPlanner {
+  public:
     struct Choice {
-        const IndexSpec* spec;
-        const Index* index;
+        const IndexSpec *spec;
+        const Index *index;
         Plan plan;
     };
 
-    void add(IndexSpec spec, const Index& index) { candidates_.push_back(Candidate{std::move(spec), &index}); }
+    void add(IndexSpec spec, const Index &index) {
+        candidates_.push_back(Candidate{std::move(spec), &index});
+    }
 
     // The best index for `condition`; none when the planner has no index.
-    template<class Binding>
-    std::optional<Choice> choose(const BasicCondition<Binding>& condition) const {
+    template <class Binding>
+    std::optional<Choice> choose(const BasicCondition<Binding> &condition) const {
         std::optional<Choice> best;
         std::optional<Score> best_score;
-        for (const Candidate& candidate : candidates_) {
+        for (const Candidate &candidate : candidates_) {
             Plan candidate_plan = plan(condition, candidate.spec);
             if (candidate_plan.source == CandidateSource::scan) {
                 continue;
@@ -52,23 +53,23 @@ public:
         return best;
     }
 
-    template<class Visit>
-    static TraversalStats run(const Choice& choice, Visit&& visit, ExecutionOptions options = {}) {
+    template <class Visit>
+    static TraversalStats run(const Choice &choice, Visit &&visit, ExecutionOptions options = {}) {
         return execute(choice.plan, *choice.index, std::forward<Visit>(visit), options);
     }
 
-private:
+  private:
     struct Candidate {
         IndexSpec spec;
-        const Index* index;
+        const Index *index;
     };
 
     struct Score {
         bool exact;
-        std::size_t leading;  // the leading fields every box narrows
+        std::size_t leading; // the leading fields every box narrows
         std::size_t boxes;
 
-        bool better_than(const Score& other) const noexcept {
+        bool better_than(const Score &other) const noexcept {
             if (exact != other.exact) {
                 return exact;
             }
@@ -79,9 +80,9 @@ private:
         }
     };
 
-    static Score score_of(const Plan& plan, std::size_t fields) {
+    static Score score_of(const Plan &plan, std::size_t fields) {
         std::size_t leading = fields;
-        for (const Box& box : plan.boxes) {
+        for (const Box &box : plan.boxes) {
             std::size_t narrowed = 0;
             while (narrowed < box.fields.size() && !box.fields[narrowed].is_universe()) {
                 ++narrowed;
@@ -94,4 +95,4 @@ private:
     std::vector<Candidate> candidates_;
 };
 
-}  // namespace gyldan::query
+} // namespace gyldan::query
