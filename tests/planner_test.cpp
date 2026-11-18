@@ -116,6 +116,25 @@ TEST_F(Choosing, PrefersExactThenMoreLeadingFields) {
     EXPECT_EQ(*on_b->spec, b_spec_);
 }
 
+TEST_F(Choosing, SavedChoiceSurvivesIndexRegistrationAndPlannerDestruction) {
+    using Planner = QueryPlanner<MapIndex<Uuid>>;
+    const Condition condition = equals("a", integer(3));
+    auto saved = [&] {
+        Planner planner;
+        planner.add(a_spec_, by_a_);
+        auto choice = planner.choose(condition);
+        for (unsigned registration = 0; registration < 64; ++registration) {
+            planner.add(b_spec_, by_b_);
+        }
+        return choice;
+    }();
+    ASSERT_TRUE(saved.has_value());
+    EXPECT_EQ(*saved->spec, a_spec_);
+    std::set<Uuid> found;
+    (void)Planner::run(*saved, [&](KeyView, const Uuid &owner) { found.insert(owner); });
+    EXPECT_EQ(found, brute_force(condition, instances_));
+}
+
 TEST_F(Choosing, ASupersetPlanIsCheckedByTheCaller) {
     // c is in no index: the plan narrows on a, and each candidate is checked.
     const Condition condition =

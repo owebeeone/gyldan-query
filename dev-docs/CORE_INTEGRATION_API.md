@@ -104,6 +104,12 @@ uses its complete captured-view candidate enumeration. Both `execute` and direct
 `Traversal` refuse a scan-only plan by `QueryFault::scan_required` before reading
 an index. A sparse index is never treated as a complete universe for negation.
 
+A directly constructed `Traversal` owns its plan. It copies a named plan
+and can take ownership of a temporary. A planner choice owns its plan and
+shares ownership of the immutable index specification. Both remain valid after
+new registrations or planner destruction. The index is borrowed and must
+outlive any use of the choice that accesses it.
+
 Do not invent a KEY-27 null-reference key or encode it as null/absence. An index
 that cannot represent every owner must be sparse unless its provider already
 has a documented complete candidate representation. Query itself supplies no

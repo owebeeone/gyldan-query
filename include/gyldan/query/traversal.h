@@ -67,8 +67,8 @@ class Step {
 
 class Traversal {
   public:
-    explicit Traversal(const Plan &plan) : plan_(plan) {
-        if (plan.source == CandidateSource::scan) {
+    explicit Traversal(Plan plan) : plan_(std::move(plan)) {
+        if (plan_.source == CandidateSource::scan) {
             throw QueryError(QueryFault::scan_required);
         }
     }
@@ -178,7 +178,7 @@ class Traversal {
         return Step::done();
     }
 
-    const Plan &plan_;
+    Plan plan_;
     Bytes empty_;
 };
 

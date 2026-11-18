@@ -10,6 +10,7 @@
 
 #include <algorithm>
 #include <cstddef>
+#include <memory>
 #include <optional>
 #include <utility>
 #include <vector>
@@ -25,13 +26,14 @@ namespace gyldan::query {
 template <OrderedIndex Index> class QueryPlanner {
   public:
     struct Choice {
-        const IndexSpec *spec;
+        std::shared_ptr<const IndexSpec> spec;
         const Index *index;
         Plan plan;
     };
 
     void add(IndexSpec spec, const Index &index) {
-        candidates_.push_back(Candidate{std::move(spec), &index});
+        candidates_.push_back(
+            Candidate{std::make_shared<const IndexSpec>(std::move(spec)), &index});
     }
 
     // The best index for `condition`; none when the planner has no index.
@@ -40,14 +42,14 @@ template <OrderedIndex Index> class QueryPlanner {
         std::optional<Choice> best;
         std::optional<Score> best_score;
         for (const Candidate &candidate : candidates_) {
-            Plan candidate_plan = plan(condition, candidate.spec);
+            Plan candidate_plan = plan(condition, *candidate.spec);
             if (candidate_plan.source == CandidateSource::scan) {
                 continue;
             }
-            const Score score = score_of(candidate_plan, candidate.spec.fields().size());
+            const Score score = score_of(candidate_plan, candidate.spec->fields().size());
             if (!best_score.has_value() || score.better_than(*best_score)) {
                 best_score = score;
-                best = Choice{&candidate.spec, candidate.index, std::move(candidate_plan)};
+                best = Choice{candidate.spec, candidate.index, std::move(candidate_plan)};
             }
         }
         return best;
@@ -60,7 +62,7 @@ template <OrderedIndex Index> class QueryPlanner {
 
   private:
     struct Candidate {
-        IndexSpec spec;
+        std::shared_ptr<const IndexSpec> spec;
         const Index *index;
     };
 

@@ -38,6 +38,25 @@ Condition grid_query() {
     });
 }
 
+TEST(Traversal, RetainsATemporaryPlanAcrossSteps) {
+    const IndexSpec spec({{"value", Direction::ascending}});
+    const auto condition = Condition::leaf("value", Leaf::one_of({text("wanted")}));
+    const Traversal traversal(plan(condition, spec));
+    const auto first = traversal.start();
+    ASSERT_TRUE(first.has_value());
+    EXPECT_EQ(traversal.next(*first).kind(), StepKind::match);
+}
+
+TEST(Traversal, RetainsItsOwnCopyOfANamedPlan) {
+    const IndexSpec spec({{"value", Direction::ascending}});
+    auto query_plan = plan(Condition::leaf("value", Leaf::one_of({text("wanted")})), spec);
+    const Traversal traversal(query_plan);
+    query_plan.boxes.clear();
+    const auto first = traversal.start();
+    ASSERT_TRUE(first.has_value());
+    EXPECT_EQ(traversal.next(*first).kind(), StepKind::match);
+}
+
 TEST(Traversal, SkipsTheKeysThatCannotMatch) {
     const auto instances = grid();
     const IndexSpec spec({{"a", Direction::ascending}, {"b", Direction::ascending}});
