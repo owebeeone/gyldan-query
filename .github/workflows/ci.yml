@@ -17,6 +17,7 @@ permissions:
 
 jobs:
   build:
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
     name: ${{ matrix.name }}
     runs-on: ${{ matrix.os }}
     strategy:
@@ -53,14 +54,20 @@ jobs:
         with:
           repository: owebeeone/gyldan-base
           path: gyldan-base
+          ssh-key: ${{ secrets.GYLDAN_BASE_READ_KEY }}
+          persist-credentials: false
       - uses: actions/checkout@v4
         with:
           repository: owebeeone/gyldan-key-encoding
           path: gyldan-key-encoding
+          ssh-key: ${{ secrets.GYLDAN_KEY_ENCODING_READ_KEY }}
+          persist-credentials: false
       - uses: actions/checkout@v4
         with:
           repository: owebeeone/gyldan-bigint
           path: gyldan-bigint
+          ssh-key: ${{ secrets.GYLDAN_BIGINT_READ_KEY }}
+          persist-credentials: false
 
       - name: Install compiler
         if: matrix.packages
@@ -95,6 +102,7 @@ jobs:
         run: cmake --workflow --preset release
 
   sanitize:
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
     name: Linux x86-64 Clang 18, ASan + UBSan
     runs-on: ubuntu-24.04
     env:
@@ -107,14 +115,20 @@ jobs:
         with:
           repository: owebeeone/gyldan-base
           path: gyldan-base
+          ssh-key: ${{ secrets.GYLDAN_BASE_READ_KEY }}
+          persist-credentials: false
       - uses: actions/checkout@v4
         with:
           repository: owebeeone/gyldan-key-encoding
           path: gyldan-key-encoding
+          ssh-key: ${{ secrets.GYLDAN_KEY_ENCODING_READ_KEY }}
+          persist-credentials: false
       - uses: actions/checkout@v4
         with:
           repository: owebeeone/gyldan-bigint
           path: gyldan-bigint
+          ssh-key: ${{ secrets.GYLDAN_BIGINT_READ_KEY }}
+          persist-credentials: false
 
       - name: Install compiler
         run: |
