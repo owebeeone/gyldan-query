@@ -238,7 +238,8 @@ template<OrderedIndex Index> class QueryPlanner;           // QRY-25
 - Which instances a query considers, their order, and the state it reads:
   gyldan-core and gyldan-engine (CORE-40, CORE-42, CORE-48, ENG-60, ENG-67).
 - Results and their metadata (CORE-122, CORE-146, ENG-69).
-- Ordering and limiting results: a layer above (CORE-122).
+- Explicit result ordering: the Core request and Engine cursor (CORE-122,
+  CORE-146, ENG-67). The condition tree contains only the predicate.
 - A query language: a condition is a value, never text (CORE-122).
 
 ## Open decisions
