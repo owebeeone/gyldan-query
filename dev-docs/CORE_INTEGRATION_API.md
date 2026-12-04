@@ -105,10 +105,14 @@ uses its complete captured-view candidate enumeration. Both `execute` and direct
 an index. A sparse index is never treated as a complete universe for negation.
 
 A directly constructed `Traversal` owns its plan. It copies a named plan
-and can take ownership of a temporary. A planner choice owns its plan and
-shares ownership of the immutable index specification. Both remain valid after
-new registrations or planner destruction. The index is borrowed and must
-outlive any use of the choice that accesses it.
+and can take ownership of a temporary. `QueryPlanner<Index>::add` takes an
+owning `std::shared_ptr<const Index>` and rejects an empty or non-owning handle
+with `std::invalid_argument`. A choice owns its plan and shares ownership of the
+index and immutable index specification. The choice stays
+usable after new registrations, destruction of the planner, or release of the
+caller's index handle. For a view-backed index, keep the backing storage and
+transaction alive for the same period. An aliasing shared pointer can hold a
+shared owner that contains both the view and its backing resources.
 
 Do not invent a KEY-27 null-reference key or encode it as null/absence. An index
 that cannot represent every owner must be sparse unless its provider already

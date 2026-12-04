@@ -1,7 +1,10 @@
 // Suggesting an index, choosing among indexes, and the superset fallbacks.
 #include <cstdint>
+#include <memory>
 #include <set>
+#include <stdexcept>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include <gtest/gtest.h>
@@ -83,18 +86,18 @@ class Choosing : public ::testing::Test {
                                      {"c", text(i % 2 == 0 ? "x" : "y")}});
         }
         instances_ = instances_of(std::move(records));
-        by_a_ = build_index(a_spec_, instances_);
-        by_b_ = build_index(b_spec_, instances_);
-        by_ab_ = build_index(ab_spec_, instances_);
+        by_a_ = std::make_shared<const MapIndex<Uuid>>(build_index(a_spec_, instances_));
+        by_b_ = std::make_shared<const MapIndex<Uuid>>(build_index(b_spec_, instances_));
+        by_ab_ = std::make_shared<const MapIndex<Uuid>>(build_index(ab_spec_, instances_));
     }
 
     std::vector<Instance> instances_;
     IndexSpec a_spec_{{{"a", Direction::ascending}}};
     IndexSpec b_spec_{{{"b", Direction::ascending}}};
     IndexSpec ab_spec_{{{"a", Direction::ascending}, {"b", Direction::ascending}}};
-    MapIndex<Uuid> by_a_;
-    MapIndex<Uuid> by_b_;
-    MapIndex<Uuid> by_ab_;
+    std::shared_ptr<const MapIndex<Uuid>> by_a_;
+    std::shared_ptr<const MapIndex<Uuid>> by_b_;
+    std::shared_ptr<const MapIndex<Uuid>> by_ab_;
 };
 
 TEST_F(Choosing, PrefersExactThenMoreLeadingFields) {
@@ -116,12 +119,14 @@ TEST_F(Choosing, PrefersExactThenMoreLeadingFields) {
     EXPECT_EQ(*on_b->spec, b_spec_);
 }
 
-TEST_F(Choosing, SavedChoiceSurvivesIndexRegistrationAndPlannerDestruction) {
+TEST_F(Choosing, SavedChoiceKeepsTheIndexAliveAfterPlannerDestruction) {
     using Planner = QueryPlanner<MapIndex<Uuid>>;
     const Condition condition = equals("a", integer(3));
+    const std::weak_ptr<const MapIndex<Uuid>> index = by_a_;
     auto saved = [&] {
         Planner planner;
-        planner.add(a_spec_, by_a_);
+        planner.add(a_spec_, std::move(by_a_));
+        EXPECT_FALSE(index.expired());
         auto choice = planner.choose(condition);
         for (unsigned registration = 0; registration < 64; ++registration) {
             planner.add(b_spec_, by_b_);
@@ -129,10 +134,22 @@ TEST_F(Choosing, SavedChoiceSurvivesIndexRegistrationAndPlannerDestruction) {
         return choice;
     }();
     ASSERT_TRUE(saved.has_value());
+    ASSERT_FALSE(index.expired());
     EXPECT_EQ(*saved->spec, a_spec_);
     std::set<Uuid> found;
     (void)Planner::run(*saved, [&](KeyView, const Uuid &owner) { found.insert(owner); });
     EXPECT_EQ(found, brute_force(condition, instances_));
+    saved.reset();
+    EXPECT_TRUE(index.expired());
+}
+
+TEST_F(Choosing, RejectsIndexesWithoutAnOwner) {
+    QueryPlanner<MapIndex<Uuid>> planner;
+    EXPECT_THROW(planner.add(a_spec_, {}), std::invalid_argument);
+    const std::shared_ptr<const MapIndex<Uuid>> no_owner;
+    const std::shared_ptr<const MapIndex<Uuid>> unowned(no_owner, by_a_.get());
+    EXPECT_THROW(planner.add(a_spec_, unowned), std::invalid_argument);
+    EXPECT_FALSE(planner.choose(equals("a", integer(3))).has_value());
 }
 
 TEST_F(Choosing, ASupersetPlanIsCheckedByTheCaller) {
@@ -143,7 +160,7 @@ TEST_F(Choosing, ASupersetPlanIsCheckedByTheCaller) {
     EXPECT_EQ(query_plan.exactness, Exactness::superset);
     std::set<Uuid> confirmed;
     std::size_t candidates = 0;
-    (void)execute(query_plan, by_a_, [&](KeyView, const Uuid &owner) {
+    (void)execute(query_plan, *by_a_, [&](KeyView, const Uuid &owner) {
         ++candidates;
         for (const Instance &instance : instances_) {
             if (instance.id == owner && evaluate(condition, instance.record)) {
@@ -167,7 +184,7 @@ TEST_F(Choosing, TooManyBoxesBecomeOneCoveringBox) {
     EXPECT_EQ(query_plan.exactness, Exactness::superset);
     EXPECT_EQ(query_plan.boxes.size(), 1U);
     std::set<Uuid> confirmed;
-    (void)execute(query_plan, by_ab_, [&](KeyView, const Uuid &owner) {
+    (void)execute(query_plan, *by_ab_, [&](KeyView, const Uuid &owner) {
         for (const Instance &instance : instances_) {
             if (instance.id == owner && evaluate(condition, instance.record)) {
                 confirmed.insert(owner);
@@ -190,11 +207,10 @@ TEST_F(Choosing, OrsOnOneFieldStayOneBox) {
 }
 
 TEST_F(Choosing, WorksOverTheTreeShapedIndexToo) {
-    const TreeShapedIndex<Uuid> tree(by_ab_);
+    const TreeShapedIndex<Uuid> tree(*by_ab_);
     const TreeShapedIndex<Uuid>::Transaction transaction;
-    const TreeIndexView<Uuid> view{&transaction, tree.root()};
     QueryPlanner<TreeIndexView<Uuid>> planner;
-    planner.add(ab_spec_, view);
+    planner.add(ab_spec_, std::make_shared<const TreeIndexView<Uuid>>(&transaction, tree.root()));
     const Condition condition = Condition::all_of({
         Condition::leaf("a",
                         Leaf::in_range(Bound::inclusive(integer(5)), Bound::exclusive(real(7.5)))),

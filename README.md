@@ -42,6 +42,11 @@ const q::Plan plan = q::plan(condition, spec);                   // exact here
 q::execute(plan, index, [&](q::KeyView, const gyldan::base::Uuid& id) { /* a match */ });
 ```
 
+`QueryPlanner<Index>` selects among registered indexes. Pass an owning
+`std::shared_ptr<const Index>` to `add`. Each choice retains its index, so it
+can be executed after the planner is destroyed. For an index view, keep its
+backing storage and transaction alive while the view can be used.
+
 ## Build and install
 
 ```sh

@@ -12,6 +12,7 @@
 #include <cstddef>
 #include <memory>
 #include <optional>
+#include <stdexcept>
 #include <utility>
 #include <vector>
 
@@ -27,13 +28,16 @@ template <OrderedIndex Index> class QueryPlanner {
   public:
     struct Choice {
         std::shared_ptr<const IndexSpec> spec;
-        const Index *index;
+        std::shared_ptr<const Index> index;
         Plan plan;
     };
 
-    void add(IndexSpec spec, const Index &index) {
+    // Share ownership with each choice. An index view's backing resources must
+    // also remain alive for as long as the view can be used.
+    void add(IndexSpec spec, std::shared_ptr<const Index> index) {
+        require_index(index);
         candidates_.push_back(
-            Candidate{std::make_shared<const IndexSpec>(std::move(spec)), &index});
+            Candidate{std::make_shared<const IndexSpec>(std::move(spec)), std::move(index)});
     }
 
     // The best index for `condition`; none when the planner has no index.
@@ -57,13 +61,21 @@ template <OrderedIndex Index> class QueryPlanner {
 
     template <class Visit>
     static TraversalStats run(const Choice &choice, Visit &&visit, ExecutionOptions options = {}) {
-        return execute(choice.plan, *choice.index, std::forward<Visit>(visit), options);
+        const auto index = choice.index;
+        require_index(index);
+        return execute(choice.plan, *index, std::forward<Visit>(visit), options);
     }
 
   private:
+    static void require_index(const std::shared_ptr<const Index> &index) {
+        if (!index || index.use_count() == 0) {
+            throw std::invalid_argument("a query planner index requires shared ownership");
+        }
+    }
+
     struct Candidate {
         std::shared_ptr<const IndexSpec> spec;
-        const Index *index;
+        std::shared_ptr<const Index> index;
     };
 
     struct Score {
