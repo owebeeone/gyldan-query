@@ -55,6 +55,15 @@ bool test_holds(const BasicTest<Binding> &test, const typename Binding::value_ty
     case TestKind::exists: {
         return true;
     }
+    case TestKind::substring: {
+        if constexpr (requires { Binding::substring_view(value); }) {
+            const auto &needle = test.values().front();
+            const auto haystack = Binding::substring_view(value);
+            return haystack && Binding::same_order_class(value, needle) &&
+                   haystack->contains(*Binding::substring_view(needle));
+        }
+        return false;
+    }
     }
     return false;
 }

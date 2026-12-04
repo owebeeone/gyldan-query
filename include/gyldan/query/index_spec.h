@@ -71,7 +71,7 @@ class IndexSpec {
 namespace detail {
 
 // How useful a leaf is as a leading field: a point test narrows most.
-enum class LeafUse { points, range, exists, negated };
+enum class LeafUse { points, range, exists, residual };
 
 struct PropertyUse {
     std::string property;
@@ -80,7 +80,7 @@ struct PropertyUse {
 
 inline LeafUse use_of(TestKind test, bool negated) noexcept {
     if (negated) {
-        return LeafUse::negated;
+        return LeafUse::residual;
     }
     switch (test) {
     case TestKind::equals:
@@ -93,8 +93,11 @@ inline LeafUse use_of(TestKind test, bool negated) noexcept {
     case TestKind::exists: {
         return LeafUse::exists;
     }
+    case TestKind::substring: {
+        return LeafUse::residual;
     }
-    return LeafUse::negated;
+    }
+    return LeafUse::residual;
 }
 
 template <class Binding>
@@ -130,7 +133,7 @@ void collect_uses(const BasicCondition<Binding> &condition, bool negated,
 } // namespace detail
 
 // The index a condition would like: every property it tests, point tests
-// first, then ranges, then existence and negated tests, each group in the
+// first, then ranges, then existence and residual tests, each group in the
 // order the properties first appear. Every field ascends. A traversal of it
 // narrows on every leading point field before the first range.
 template <class Binding> IndexSpec suggest_index(const BasicCondition<Binding> &condition) {

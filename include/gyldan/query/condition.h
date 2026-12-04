@@ -13,7 +13,7 @@
 namespace gyldan::query {
 
 using key_encoding::Inclusion;
-enum class TestKind { equals, one_of, in_range, exists };
+enum class TestKind { equals, one_of, in_range, exists, substring };
 enum class ConditionKind { leaf, all_of, any_of, negation };
 enum class LookKind { single_value, any_entry, entry };
 
@@ -115,6 +115,17 @@ template <class Binding> class BasicTest {
 
     static BasicTest exists() {
         return BasicTest(TestKind::exists);
+    }
+
+    static BasicTest substring(value_type value)
+        requires requires { Binding::substring_view(value); }
+    {
+        if (!Binding::substring_view(value)) {
+            throw QueryError(QueryFault::invalid_substring_operand);
+        }
+        BasicTest test(TestKind::substring);
+        test.values_.push_back(std::move(value));
+        return test;
     }
 
     TestKind kind() const noexcept {

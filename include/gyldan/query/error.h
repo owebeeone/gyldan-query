@@ -14,6 +14,7 @@ enum class QueryFault {
     no_order,        // a value or bound with no order or no key: NaN
     unordered_range, // a range over values that have no order: UUIDs
     mixed_bounds,    // range bounds of two kinds that do not compare
+    invalid_substring_operand,
 };
 
 class QueryError : public std::invalid_argument {
@@ -51,6 +52,9 @@ class QueryError : public std::invalid_argument {
         }
         case QueryFault::mixed_bounds: {
             return "range bounds are of kinds that do not compare";
+        }
+        case QueryFault::invalid_substring_operand: {
+            return "a substring operand must be text or bytes";
         }
         }
         return "the condition was refused";
