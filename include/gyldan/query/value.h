@@ -14,6 +14,7 @@
 #include <functional>
 #include <map>
 #include <string>
+#include <string_view>
 #include <variant>
 
 #include "gyldan/base/uuid.h"
@@ -149,6 +150,13 @@ struct StandardValueTraits {
 
     static std::partial_ordering compare(const Value &a, const Value &b) {
         return detail::compare_values(a, b);
+    }
+
+    static std::optional<std::string_view> substring_view(const Value &value) {
+        if (const auto *text = std::get_if<std::string>(&value)) {
+            return *text;
+        }
+        return std::nullopt;
     }
 
     static bool is_no_key(const Key &key) noexcept {

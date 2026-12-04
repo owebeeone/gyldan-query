@@ -47,7 +47,8 @@ struct DefaultLeafIntervals {
     std::optional<IntervalSet> operator()(const BasicCondition<Binding> &leaf,
                                           Direction direction) const {
         if constexpr (std::is_same_v<Binding, StandardValueTraits>) {
-            if (leaf.look().kind() == LookKind::single_value) {
+            if (leaf.look().kind() == LookKind::single_value &&
+                leaf.test().kind() != TestKind::substring) {
                 return accepted(leaf.test(), direction);
             }
         }

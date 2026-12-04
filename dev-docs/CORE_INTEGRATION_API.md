@@ -24,6 +24,7 @@ translate an AST or include Core from a Query header. A binding supplies:
 | `ordered(value)` | Whether the value belongs in ranges; false for null/reference/NaN and unordered kinds. |
 | `same_order_class(a,b)` | Whether ordered bounds/candidates compare within one class; all numeric representations share a class. |
 | `compare(a,b)` | Exact `std::partial_ordering`; mathematical numeric equality, kind/content equality otherwise. No rounded bigint conversions. |
+| `substring_view(value)` (optional) | A borrowed `std::optional<std::string_view>` over text or bytes. Unsupported kinds return `std::nullopt`. |
 | `is_no_key(key)` | Detects the single-value sentinel, invalid for an entry look. |
 | `validate_key(key)` (optional) | Enforces the binding's key invariants if its key type does not already enforce them. Use named failures. |
 
@@ -50,6 +51,11 @@ look's key raises a named Query reason instead of an optional-access exception.
 Schema-dependent validation is still the engine's separate whole-tree duty.
 Core maps Query reasons at its own public exception boundary; Query includes
 no Core exception classes.
+
+`Test::substring(needle)` is available to bindings with `substring_view`.
+It owns a single text or bytes needle and refuses other operand kinds.
+It finds a contiguous, exact sequence in a stored value of the same order
+class. An empty needle matches every present value of that class.
 
 ## Direct captured-view readers
 
@@ -83,7 +89,7 @@ NaN payload identity for stored writes remains the model owner's responsibility.
 
 `plan(condition, spec)` now accepts any configured condition directly.
 `DefaultLeafIntervals` preserves exact interval planning for the original
-standalone single-value domain. For other value bindings or keyed looks it
+standalone single-value tests. For substrings, other bindings or keyed looks it
 returns an explicitly marked superset over the complete index, with exact
 residual evaluation required. This is correct candidate filtering, not a claim
 of optimized physical encodings for the new domains.

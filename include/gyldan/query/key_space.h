@@ -455,6 +455,9 @@ inline IntervalSet accepted(const Test &test, Direction direction) {
     case TestKind::exists: {
         return complement(IntervalSet::point(absent_part(direction)));
     }
+    case TestKind::substring: {
+        throw QueryError(QueryFault::scan_required);
+    }
     }
     return IntervalSet::empty();
 }

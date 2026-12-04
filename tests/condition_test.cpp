@@ -81,4 +81,19 @@ TEST(Condition, StoredNanIsPresentButNeverAnOrderedMatch) {
               std::partial_ordering::unordered);
 }
 
+TEST(Condition, SubstringOfPresentText) {
+    const auto substring = [](std::string needle) {
+        return Condition::leaf("title", Leaf::substring(text(std::move(needle))));
+    };
+    const Record record{{"title", text("A report")}};
+    EXPECT_TRUE(evaluate(substring("port"), record));
+    EXPECT_FALSE(evaluate(substring("Report"), record));
+    EXPECT_TRUE(evaluate(substring(""), record));
+    EXPECT_TRUE(evaluate(substring(""), Record{{"title", text("")}}));
+    EXPECT_FALSE(evaluate(substring(""), Record{}));
+    EXPECT_FALSE(evaluate(substring(""), Record{{"title", integer(1)}}));
+    expect_refused([] { (void)Leaf::substring(integer(1)); },
+                   QueryFault::invalid_substring_operand);
+}
+
 } // namespace

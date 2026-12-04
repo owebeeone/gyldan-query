@@ -56,6 +56,18 @@ TEST(SuggestIndex, TheSuggestedIndexGivesAnExactPlan) {
     EXPECT_EQ(plan(condition, spec).exactness, Exactness::exact);
 }
 
+TEST(SuggestIndex, SubstringAndItsNegationAreResidual) {
+    const auto substring = Condition::leaf("title", Leaf::substring(text("report")));
+    const IndexSpec spec = suggest_index(substring);
+    for (const auto &condition : {substring, Condition::negation(substring)}) {
+        const auto residual = plan(condition, spec);
+        EXPECT_EQ(residual.exactness, Exactness::superset);
+        ASSERT_EQ(residual.boxes.size(), 1U);
+        ASSERT_EQ(residual.boxes.front().fields.size(), 1U);
+        EXPECT_TRUE(residual.boxes.front().fields.front().is_universe());
+    }
+}
+
 TEST(IndexEntries, OrderByFieldsThenOwner) {
     const IndexSpec spec({{"a", Direction::ascending}, {"b", Direction::descending}});
     const Uuid first = Uuid::parse("00000000-0000-4000-8000-000000000001");
